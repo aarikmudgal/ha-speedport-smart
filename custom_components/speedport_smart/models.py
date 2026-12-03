@@ -208,7 +208,7 @@ def select_active_wan_interface(
     def score(interface: WanInterface) -> tuple[int, int]:
         identity = f"{interface.alias or ''} {interface.name or ''}".casefold()
         value = 100 if interface.is_up else 0
-        if interface.is_aggregate:
+        if interface.is_aggregate and interface.is_up:
             value += 1_000
         elif any(token in identity for token in ("wan", "internet", "ppp")):
             value += 600

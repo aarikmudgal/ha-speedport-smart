@@ -47,8 +47,16 @@ def test_normalize_public_status_does_not_relabel_unrelated_fields() -> None:
 
 
 def test_select_bonding_over_lte_subset() -> None:
-    """Aggregate Hybrid interface wins, preventing LTE double count."""
+    """Active Hybrid bonding wins over WAN and the LTE tunnel."""
     interfaces = [
+        WanInterface(
+            2,
+            alias="WAN",
+            status="Up",
+            enabled=True,
+            bytes_received=100,
+            bytes_sent=150,
+        ),
         WanInterface(
             4,
             alias="TUNNEL_LTE",
@@ -72,7 +80,7 @@ def test_select_bonding_over_lte_subset() -> None:
 
 
 def test_select_active_wan_fallback() -> None:
-    """Non-Hybrid routers choose active WAN-like counter interface."""
+    """DSL-only routers choose active WAN when bonding is inactive."""
     interfaces = [
         WanInterface(
             1,
@@ -85,8 +93,18 @@ def test_select_active_wan_fallback() -> None:
             2,
             alias="WAN",
             status="Up",
+            enabled=True,
             bytes_received=20,
             bytes_sent=20,
+        ),
+        WanInterface(
+            5,
+            alias="BONDING",
+            name="habond",
+            status="NotPresent",
+            enabled=False,
+            bytes_received=0,
+            bytes_sent=0,
         ),
     ]
     assert select_active_wan_interface(interfaces).index == 2

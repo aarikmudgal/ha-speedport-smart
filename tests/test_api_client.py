@@ -2148,6 +2148,61 @@ async def test_dynamic_interface_discovery_selects_bonding() -> None:
 
 
 @pytest.mark.asyncio
+async def test_dsl_wan_counters_use_active_interface_over_inactive_bonding() -> None:
+    """DSL discovery and cached polls use the active interface's counters."""
+    session = _FakeSession()
+    dsl = "Device.IP.Interface.3"
+    bonding = "Device.IP.Interface.5"
+    session.add(
+        _soap_response(("Device.IP.InterfaceNumberOfEntries", "5", "unsignedInt"))
+    )
+    session.add(
+        _soap_response(
+            (f"{dsl}.Alias", "WAN_PPP", "string"),
+            (f"{dsl}.Name", "ppp0", "string"),
+            (f"{dsl}.Status", "Up", "string"),
+            (f"{dsl}.Enable", "true", "boolean"),
+            (f"{dsl}.Stats.BytesReceived", "100", "unsignedLong"),
+            (f"{dsl}.Stats.BytesSent", "50", "unsignedLong"),
+            (f"{bonding}.Alias", "BONDING", "string"),
+            (f"{bonding}.Name", "habond", "string"),
+            (f"{bonding}.Status", "NotPresent", "string"),
+            (f"{bonding}.Enable", "false", "boolean"),
+            (f"{bonding}.Stats.BytesReceived", "0", "unsignedLong"),
+            (f"{bonding}.Stats.BytesSent", "0", "unsignedLong"),
+        )
+    )
+    for received, sent, packets_received, packets_sent in (
+        ("110", "55", "11", "6"),
+        ("140", "70", "14", "7"),
+    ):
+        session.add(
+            _soap_response(
+                (f"{dsl}.Stats.BytesReceived", received, "unsignedLong"),
+                (f"{dsl}.Stats.BytesSent", sent, "unsignedLong"),
+                (f"{dsl}.Stats.PacketsReceived", packets_received, "unsignedLong"),
+                (f"{dsl}.Stats.PacketsSent", packets_sent, "unsignedLong"),
+            )
+        )
+    client = SpeedportClient(session, "speedport.ip")  # type: ignore[arg-type]
+
+    first = await client.get_wan_counters()
+    cached = await client.get_wan_counters()
+
+    assert first.interface.index == cached.interface.index == 3
+    assert cached.interface.status == "Up"
+    assert cached.interface.enabled is True
+    assert (first.bytes_received, first.bytes_sent) == (110, 55)
+    assert (cached.bytes_received, cached.bytes_sent) == (140, 70)
+    assert (first.packets_received, first.packets_sent) == (11, 6)
+    assert (cached.packets_received, cached.packets_sent) == (14, 7)
+    assert len(session.requests) == 4
+    for _, _, request in session.requests[2:]:
+        assert f"{dsl}.Stats.BytesReceived" in request["data"]
+        assert bonding not in request["data"]
+
+
+@pytest.mark.asyncio
 async def test_discovery_falls_back_when_optional_counters_fault() -> None:
     """Unsupported optional counters cannot hide usable WAN byte counters."""
     session = _FakeSession()
