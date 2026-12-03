@@ -83,7 +83,7 @@ test("renderer escapes labels and follows HA theme; schemas fail closed",()=>{
   const c=createFileTransferEditorController({request:async()=>{}});
   for(const action of [{...UPLOAD,id:"constructor"},{...UPLOAD,supported:false},{...UPLOAD,maximum_bytes:-1}]) assert.throws(()=>c.open({entryId:"entry",action}));
   ready(c,{...UPLOAD,title:"<script>unsafe</script>"});const html=renderFileTransferEditor(c);
-  assert.doesNotMatch(html,/<script>/);assert.match(html,/&lt;script&gt;/);assert.match(html,/var\(--primary-text-color\)/);assert.match(html,/aria-live="polite"/);
+  assert.doesNotMatch(html,/<script\b/i);assert.match(html,/&lt;script&gt;/);assert.match(html,/var\(--primary-text-color\)/);assert.match(html,/aria-live="polite"/);
 });
 test("binding disposal clears DOM inputs and private state",()=>{
   const listeners=new Map();const input={value:"PRIVATE"};const root={addEventListener:(key,fn)=>listeners.set(key,fn),removeEventListener:key=>listeners.delete(key),querySelectorAll:()=>[input]};

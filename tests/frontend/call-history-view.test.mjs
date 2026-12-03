@@ -63,7 +63,7 @@ test("native call-list page escapes private rows and never copies records into i
     remote_party: '<img src=x onerror="alert(1)">', local_party: "<script>PRIVATE</script>"}])});
   controller.open({entryId: "entry-a", category: "dialed"}); await controller.load();
   const html = renderCallHistoryView(controller, {pageMode: true});
-  assert.doesNotMatch(html, /<img|<script>/);
+  assert.doesNotMatch(html, /<(?:img|script)\b/i);
   assert.match(html, /&lt;img/);
   assert.match(html, /&lt;script&gt;PRIVATE/);
   assert.doesNotMatch(JSON.stringify(controller.snapshot()), /PRIVATE|remote_party|local_party/);
@@ -171,7 +171,7 @@ test("private rendering escapes router labels and keeps native accessible theme"
   const controller = createCallHistoryViewController({request: async () => response("taken", [{...row, remote_party: '<img src=x onerror="bad">', local_party: "<script>bad</script>"}])});
   controller.open({entryId: "entry-a"}); await controller.load();
   const html = renderCallHistoryView(controller);
-  assert.doesNotMatch(html, /<img|<script>/); assert.match(html, /&lt;img/);
+  assert.doesNotMatch(html, /<(?:img|script)\b/i); assert.match(html, /&lt;img/);
   assert.match(html, /aria-live="polite"/); assert.match(html, /var\(--primary-text-color\)/);
 });
 

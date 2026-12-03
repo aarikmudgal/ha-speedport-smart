@@ -132,7 +132,7 @@ test("renderer escapes labels, keeps native theme, clears confirmation on rerend
   const controller = createMaintenanceEditorController({request: async () => {calls++;}});
   ready(controller, {...RESET, title: '<img src=x onerror="bad">', warning: "<script>bad</script>"});
   const html = renderMaintenanceEditor(controller);
-  assert.doesNotMatch(html, /<script>|<img/);
+  assert.doesNotMatch(html, /<(?:img|script)\b/i);
   assert.match(html, /&lt;script&gt;/);
   assert.match(html, /var\(--primary-text-color\)/);
   assert.match(html, /aria-live="polite"/);

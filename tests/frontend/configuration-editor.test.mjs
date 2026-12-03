@@ -360,7 +360,7 @@ test("render escapes every metadata value and inherits HA responsive styling", a
   await controller.load();
   controller.setValue("name", '"><script>evil()</script>');
   const html = renderConfigurationEditor(controller);
-  assert.doesNotMatch(html, /<script>|<img/);
+  assert.doesNotMatch(html, /<(?:img|script)\b/i);
   assert.match(html, /&lt;script&gt;/);
   assert.match(html, /grid-template-columns:repeat\(auto-fit/);
   assert.match(html, /var\(--primary-text-color\)/);
