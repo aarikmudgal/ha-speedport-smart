@@ -8,6 +8,16 @@ Automated feature-branch prereleases are intentionally not listed one by one.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-03
+
+### Fixed
+
+- Restore WAN throughput, utilization, counters, and interface status on DSL-only
+  routers that report a disabled `BONDING` interface. Aggregate priority now
+  applies only to active interfaces.
+  [Issue #11](https://github.com/aarikmudgal/ha-speedport-smart/issues/11)
+- Strengthen frontend HTML escaping tests to reject raw tags regardless of case.
+
 ## [0.3.0] - 2026-09-03
 
 ### Upgrade notes
@@ -455,7 +465,8 @@ Automated feature-branch prereleases are intentionally not listed one by one.
 - Diagnostics redact credentials and sensitive network, telephony, client,
   mobile, and VPN data.
 
-[Unreleased]: https://github.com/aarikmudgal/ha-speedport-smart/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/aarikmudgal/ha-speedport-smart/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/aarikmudgal/ha-speedport-smart/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/aarikmudgal/ha-speedport-smart/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/aarikmudgal/ha-speedport-smart/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/aarikmudgal/ha-speedport-smart/compare/v0.1.0...v0.1.1
