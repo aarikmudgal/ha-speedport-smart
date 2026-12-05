@@ -1,6 +1,7 @@
 {
   "domain": "speedport_smart",
   "name": "Telekom Speedport Smart",
+  "categories": ["computers_network.routers_network"],
   "codeowners": ["@aarikmudgal"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
@@ -17,5 +18,5 @@
       "modelName": "Speedport Smart 4 R Typ A"
     }
   ],
-  "version": "0.3.1"
+  "version": "0.3.2"
 }

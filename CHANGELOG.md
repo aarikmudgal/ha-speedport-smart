@@ -8,6 +8,14 @@ Automated feature-branch prereleases are intentionally not listed one by one.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-05
+
+### Changed
+
+- Add the Routers & network category for Home Assistant Marketplace browsing.
+- Replace custom-repository setup with a direct catalog link for Marketplace and
+  legacy HACS. Manual ZIP installation remains available.
+
 ## [0.3.1] - 2026-12-03
 
 ### Fixed
@@ -465,7 +473,8 @@ Automated feature-branch prereleases are intentionally not listed one by one.
 - Diagnostics redact credentials and sensitive network, telephony, client,
   mobile, and VPN data.
 
-[Unreleased]: https://github.com/aarikmudgal/ha-speedport-smart/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/aarikmudgal/ha-speedport-smart/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/aarikmudgal/ha-speedport-smart/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/aarikmudgal/ha-speedport-smart/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/aarikmudgal/ha-speedport-smart/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/aarikmudgal/ha-speedport-smart/compare/v0.1.1...v0.2.0
