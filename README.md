@@ -2,8 +2,6 @@
 
 ![Telekom Speedport Smart icon](custom_components/speedport_smart/brand/icon.png)
 
-[![Open this repository in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=aarikmudgal&repository=ha-speedport-smart&category=integration)
-
 Telekom Speedport Smart is a local, capability-driven Home Assistant custom
 integration for Telekom Speedport routers. It combines the router's encrypted
 local JSON API with its local ToTR64 service to provide live WAN traffic,
@@ -13,16 +11,11 @@ Home Assistant dashboard without a cloud account.
 The integration domain is **speedport_smart**. The public integration name is
 **Telekom Speedport Smart**.
 
-This documentation covers the 0.3.0 code line, including its prerelease builds.
-For available downloads, use the versions offered by HACS or the
+This documentation covers the 0.3.x release line, including its prerelease builds.
+For available downloads, use Marketplace, HACS, or the
 [published releases](https://github.com/aarikmudgal/ha-speedport-smart/releases).
 The [upgrade guidance](#upgrading-and-removal) covers both 0.2.0 and 0.3.0 beta
 installations.
-
-> [!IMPORTANT]
-> This repository is prepared for installation as a HACS custom repository and
-> for submission to the HACS default catalog. It must not be described as
-> officially listed until the HACS submission has been accepted.
 
 ## Highlights
 
@@ -81,27 +74,25 @@ firmware-specific features are omitted; a temporarily failed supported entity
 remains registered and becomes unavailable until fresh data succeeds.
 
 Home Assistant must be able to reach the router on the local network. The
-router password is required during setup. HACS is optional when installing
-manually.
+router password is required during setup.
 
 ## Installation
 
-### HACS custom repository
+### Marketplace or HACS
 
-Until the integration is accepted into the HACS default catalog:
+<!-- ha-marketplace:exclude-start -->
+[Open Telekom Speedport Smart in Home Assistant](https://my.home-assistant.io/redirect/hacs_repository/?owner=aarikmudgal&repository=ha-speedport-smart&category=integration).
 
-1. In HACS, open the three-dot menu and select **Custom repositories**.
-2. Add
-   **https://github.com/aarikmudgal/ha-speedport-smart** as an
-   **Integration** repository.
-3. Find **Telekom Speedport Smart** in HACS and install the latest stable
-   version.
-4. Restart Home Assistant.
-5. Open **Settings > Devices & services > Add integration**.
-6. Select **Telekom Speedport Smart**.
+- **Home Assistant 2026.11 or newer:** The link opens the listing in **Settings >
+  Marketplace**. Select **Install** and restart if Home Assistant prompts you.
+- **Home Assistant 2025.12 through 2026.10:** The link opens the listing in HACS
+  if installed. Select **Download**, then restart Home Assistant.
 
-After default-catalog acceptance, the custom-repository step is no longer
-needed and the integration can be found directly in HACS.
+No custom repository setup is required.
+<!-- ha-marketplace:exclude-end -->
+
+If setup does not open automatically after installation, go to **Settings >
+Devices & services > Add integration** and select **Telekom Speedport Smart**.
 
 ### Manual stable release
 
@@ -113,8 +104,8 @@ needed and the integration can be found directly in HACS.
 4. Restart Home Assistant.
 5. Add **Telekom Speedport Smart** from **Settings > Devices & services**.
 
-Do not install GitHub's automatically generated source archive as the HACS
-package. Use the attached **speedport_smart.zip** release asset.
+Use the attached **speedport_smart.zip** release asset, not GitHub's
+source code archive.
 
 ### Beta releases
 
@@ -123,10 +114,10 @@ Beta builds are created from branches matching <code>feat/*</code>, for example
 **X.Y.Z-beta.RUN.ATTEMPT**. They may be less stable than a release from
 **main**.
 
-To receive them through HACS, enable the disabled HACS switch entity for this
-repository, then turn that prerelease switch on. With the switch off, HACS
-tracks only stable releases. Return to a stable release by turning the switch
-off and selecting the latest stable version in HACS.
+To receive them in Marketplace, enable the **Pre-release** entity on the
+repository's Marketplace device page and turn it on. In legacy HACS, enable
+and turn on the repository's prerelease switch. To return to the stable channel,
+turn the switch off and select the latest stable release.
 
 ## Setup
 
