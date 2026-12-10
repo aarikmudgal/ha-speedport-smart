@@ -322,7 +322,7 @@ def test_publish_workflow_uses_provenance_notes(
         "state": "open",
         "base": {"ref": "main"},
         "head": {"repo": {"full_name": "owner/repository"}, "sha": "tested-commit"},
-        "labels": [{"name": "beta"}],
+        "labels": [],
     }
     (tmp_path / "speedport-releases.json").write_text("[]", encoding="utf-8")
     mock_gh = """gh() {
@@ -343,6 +343,7 @@ def test_publish_workflow_uses_provenance_notes(
             "RUNNER_TEMP": str(tmp_path),
             "TEST_PULL": json.dumps(eligible_pull),
             "CHECKSUMS": "SHA256SUMS",
+            "GITHUB_OUTPUT": str(tmp_path / "github-output"),
             "GITHUB_REPOSITORY": "owner/repository",
             "PRERELEASE": str(prerelease).lower(),
             "SOURCE_SHA": "tested-commit",
@@ -352,6 +353,7 @@ def test_publish_workflow_uses_provenance_notes(
         check=True,
         capture_output=True,
     )
+    assert (tmp_path / "github-output").read_text(encoding="utf-8") == "published=true\n"
     args = result.stdout.decode().split("\0")[:-1]
     assert args == [
         "release",
@@ -372,15 +374,17 @@ def test_publish_workflow_uses_provenance_notes(
 
 
 @pytest.mark.parametrize(
-    ("event", "pr_state", "labeled", "same_head", "all_green", "expected"),
+    ("event", "pr_state", "same_head", "failed_job", "expected"),
     [
-        ("push", "merged", False, True, True, "stable"),
-        ("push", "direct", False, True, True, ""),
-        ("pull_request", "open", True, True, True, "beta"),
-        ("pull_request", "open", False, True, True, ""),
-        ("pull_request", "open", True, False, True, ""),
-        ("pull_request", "closed", True, True, True, ""),
-        ("pull_request", "open", True, True, False, ""),
+        ("push", "merged", True, "", "stable"),
+        ("push", "merged", True, "Extra validation", ""),
+        ("push", "direct", True, "", ""),
+        ("pull_request", "open", True, "", "beta"),
+        ("pull_request", "open", False, "", ""),
+        ("pull_request", "closed", True, "", ""),
+        ("pull_request", "fork", True, "", ""),
+        ("pull_request", "open", True, "HACS", ""),
+        ("pull_request", "open", True, "Extra validation", ""),
     ],
 )
 def test_release_gate(
@@ -388,9 +392,8 @@ def test_release_gate(
     event: str,
     pr_state: str,
     *,
-    labeled: bool,
     same_head: bool,
-    all_green: bool,
+    failed_job: str,
     expected: str,
 ) -> None:
     """Check release eligibility using the workflow's actual Bash gate."""
@@ -400,24 +403,29 @@ def test_release_gate(
     gate = next(step for step in steps if step.get("id") == "gate")
     sha = "a" * 40
     pull = {
-        "state": pr_state,
+        "state": "open" if pr_state == "fork" else pr_state,
         "base": {"ref": "main"},
         "head": {
-            "repo": {"full_name": "owner/repository"},
+            "repo": {
+                "full_name": (
+                    "fork/repository" if pr_state == "fork" else "owner/repository"
+                )
+            },
             "sha": sha if same_head else "b" * 40,
         },
-        "labels": [{"name": "beta"}] if labeled else [],
+        "labels": [],
     }
     names = (
         "Minimum Home Assistant, frontend, and package",
         "Current Home Assistant compatibility",
         "Hassfest",
         "HACS",
+        "Extra validation",
     )
     jobs = [
         {
             "name": name,
-            "conclusion": "success" if all_green or name != "HACS" else "failure",
+            "conclusion": "failure" if name == failed_job else "success",
             "steps": [
                 {"name": "Verify exact checkout for release", "conclusion": "success"}
             ],
