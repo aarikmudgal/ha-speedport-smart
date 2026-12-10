@@ -7,8 +7,9 @@ import ipaddress
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import suppress
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -61,6 +62,9 @@ from .exceptions import (
 from .totr64 import SOAP_ACTION, build_get_parameter_values, parse_get_parameter_values
 
 _LOGGER = logging.getLogger(__name__)
+_SETUP_PROBE_FAILURES: ContextVar[dict[SpeedportError, str] | None] = ContextVar(
+    "setup_probe_failures", default=None
+)
 
 _HTTP_TOKEN_PATTERNS: Final = (
     re.compile(r"var\s+_httoken\s*=\s*[\"']?(\d+)[\"']?\s*;"),
@@ -1484,6 +1488,18 @@ DEFAULT_FEATURE_CANDIDATES: Final[Mapping[str, tuple[EndpointCapability, ...]]] 
 )
 
 
+@contextmanager
+def _setup_probe_step(step: str) -> Iterator[None]:
+    """Record the innermost step for an error while setup is active."""
+    try:
+        yield
+    except SpeedportError as err:
+        failures = _SETUP_PROBE_FAILURES.get()
+        if failures is not None:
+            failures.setdefault(err, step)
+        raise
+
+
 class SpeedportClient:
     """Own all router I/O and serialize it through one request lock."""
 
@@ -1630,6 +1646,8 @@ class SpeedportClient:
     ) -> CapabilityReport:
         """Verify public status and discover non-mutating capabilities."""
         phase = "public_status"
+        failures: dict[SpeedportError, str] = {}
+        token = _SETUP_PROBE_FAILURES.set(failures)
         try:
             await self.get_status()
             phase = "capability_probe"
@@ -1638,13 +1656,17 @@ class SpeedportClient:
             )
         except SpeedportError as err:
             cause = err.__cause__
+            subphase = failures.get(err)
             _LOGGER.debug(
-                "Router setup failed: phase=%s error=%s cause=%s",
+                "Router setup failed: phase=%s error=%s cause=%s%s",
                 phase,
                 type(err).__name__,
                 type(cause).__name__ if cause is not None else "none",
+                f" subphase={subphase}" if subphase is not None else "",
             )
             raise
+        finally:
+            _SETUP_PROBE_FAILURES.reset(token)
 
     async def capture_candidate_inventory(self) -> CandidateInventoryResult:
         """Capture every safe candidate schema without changing capabilities."""
@@ -3605,18 +3627,21 @@ class SpeedportClient:
                         failures.setdefault(family, _failure_text(error))
 
         try:
-            await self.logout()
+            with _setup_probe_step("probe_initial_logout"):
+                await self.logout()
             try:
-                if self._last_status is None:
-                    await self.get_status()
-                status_ok = True
-                selected["status"] = _endpoint("status", "data/Status.json")
-                self._add_status_capabilities(selected)
+                with _setup_probe_step("probe_status"):
+                    if self._last_status is None:
+                        await self.get_status()
+                    status_ok = True
+                    selected["status"] = _endpoint("status", "data/Status.json")
+                    self._add_status_capabilities(selected)
             except SpeedportUnsupportedError as exc:
                 failures["status"] = _failure_text(exc)
 
             try:
-                await self.get_wan_counters()
+                with _setup_probe_step("wan_counters"):
+                    await self.get_wan_counters()
                 tr064_ok = True
                 counters_ok = True
             except SpeedportSessionBusyError as exc:
@@ -3634,11 +3659,13 @@ class SpeedportClient:
                 failures["tr064"] = _failure_text(exc)
                 failures["wan_counters"] = _failure_text(exc)
 
-            await probe_endpoint_phase(authenticated=False)
+            with _setup_probe_step("public_capability"):
+                await probe_endpoint_phase(authenticated=False)
 
             if self._password:
                 try:
-                    await self.login()
+                    with _setup_probe_step("login"):
+                        await self.login()
                 except (
                     SpeedportSessionBusyError,
                     SpeedportLoginLockedError,
@@ -3656,7 +3683,8 @@ class SpeedportClient:
                     self._last_management_error = exc
                 else:
                     self._last_management_error = None
-                    await probe_endpoint_phase(authenticated=True)
+                    with _setup_probe_step("protected_capability"):
+                        await probe_endpoint_phase(authenticated=True)
                     if not authenticated_ok:
                         failures.setdefault(
                             "authentication",
@@ -3672,7 +3700,8 @@ class SpeedportClient:
                 failures=MappingProxyType(failures),
             )
         finally:
-            await self.logout()
+            with _setup_probe_step("probe_final_logout"):
+                await self.logout()
 
         self._selected_endpoints = selected
         self._capabilities = report
@@ -3721,29 +3750,30 @@ class SpeedportClient:
             await self._get_json_unlocked(
                 "data/Status.json", authenticated=False, referer=None
             )
-        challenge_result = await self._post_json_unlocked(
-            "data/Login.json",
-            {"getChallenge": "1"},
-            authenticated=False,
-            referer=None,
-            ensure_auth=False,
-        )
-        try:
-            _raise_login_gate(challenge_result)
-        except (SpeedportSessionBusyError, SpeedportLoginLockedError) as err:
-            self._last_management_error = err
-            raise
-        challenge = str(challenge_result.get("challenge", "")).strip()
-        try:
-            challenge_key = bytes.fromhex(challenge)
-        except ValueError as exc:
-            raise SpeedportAuthenticationError(
-                "Router returned invalid login challenge"
-            ) from exc
-        if len(challenge_key) not in {16, 24, 32}:
-            raise SpeedportAuthenticationError(
-                "Router returned invalid login challenge"
+        with _setup_probe_step("login_start"):
+            challenge_result = await self._post_json_unlocked(
+                "data/Login.json",
+                {"getChallenge": "1"},
+                authenticated=False,
+                referer=None,
+                ensure_auth=False,
             )
+            try:
+                _raise_login_gate(challenge_result)
+            except (SpeedportSessionBusyError, SpeedportLoginLockedError) as err:
+                self._last_management_error = err
+                raise
+            challenge = str(challenge_result.get("challenge", "")).strip()
+            try:
+                challenge_key = bytes.fromhex(challenge)
+            except ValueError as exc:
+                raise SpeedportAuthenticationError(
+                    "Router returned invalid login challenge"
+                ) from exc
+            if len(challenge_key) not in {16, 24, 32}:
+                raise SpeedportAuthenticationError(
+                    "Router returned invalid login challenge"
+                )
         # The firmware mandates SHA-256(challenge:password) as its transient
         # login proof. This is protocol compatibility, not password storage.
         # codeql[py/weak-sensitive-data-hashing]: Firmware-mandated login proof.
@@ -3753,25 +3783,28 @@ class SpeedportClient:
         # so logout/close can release the tentative session without ever
         # sending a blind logout.
         self._session_cleanup_key = challenge_key
-        result = await self._post_json_unlocked(
-            "data/Login.json",
-            {"showpw": "0", "password": login_proof},
-            authenticated=False,
-            referer=None,
-            ensure_auth=False,
-            request_key=challenge_key,
-            response_key=challenge_key,
-        )
-        try:
-            _raise_login_gate(result)
-        except (SpeedportSessionBusyError, SpeedportLoginLockedError) as err:
-            self._clear_session_state()
-            self._last_management_error = err
-            raise
-        login_state = str(result.get("login", result.get("status", ""))).casefold()
-        if login_state not in {"success", "ok", "true", "1"}:
-            self._clear_session_state()
-            raise SpeedportInvalidCredentialsError("Router rejected login credentials")
+        with _setup_probe_step("login_completion"):
+            result = await self._post_json_unlocked(
+                "data/Login.json",
+                {"showpw": "0", "password": login_proof},
+                authenticated=False,
+                referer=None,
+                ensure_auth=False,
+                request_key=challenge_key,
+                response_key=challenge_key,
+            )
+            try:
+                _raise_login_gate(result)
+            except (SpeedportSessionBusyError, SpeedportLoginLockedError) as err:
+                self._clear_session_state()
+                self._last_management_error = err
+                raise
+            login_state = str(result.get("login", result.get("status", ""))).casefold()
+            if login_state not in {"success", "ok", "true", "1"}:
+                self._clear_session_state()
+                raise SpeedportInvalidCredentialsError(
+                    "Router rejected login credentials"
+                )
         self._login_key = challenge_key
         self._authenticated = True
         self._last_management_error = None

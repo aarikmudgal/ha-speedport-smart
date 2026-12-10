@@ -2839,6 +2839,98 @@ async def test_ambiguous_proof_response_is_released_on_close() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("case", "subphase", "error_type"),
+    [
+        ("wan", "wan_counters", SpeedportAuthenticationError),
+        ("public", "public_capability", SpeedportAuthenticationError),
+        ("challenge", "login_start", SpeedportAuthenticationError),
+        ("proof", "login_completion", SpeedportAuthenticationError),
+        ("invalid", "login_completion", SpeedportInvalidCredentialsError),
+        ("protected", "protected_capability", SpeedportAuthenticationError),
+        ("cleanup", "probe_final_logout", SpeedportAuthenticationError),
+    ],
+)
+async def test_setup_logs_only_the_failing_probe_subphase(
+    caplog: pytest.LogCaptureFixture,
+    case: str,
+    subphase: str,
+    error_type: type[SpeedportAuthenticationError],
+) -> None:
+    """Expose the failing step without logging private router or login data."""
+    logger = "custom_components.speedport_smart.api.client"
+    private = "private-response-or-session-data"
+    failure = SpeedportAuthenticationError(private)
+    failure.__cause__ = ValueError(private)
+    challenge = "11" * 32
+    session = _FakeSession()
+    session.add('{"device_name":"Speedport Smart 4R"}')
+    client = SpeedportClient(  # type: ignore[arg-type]
+        session,
+        "private-router.invalid",
+        password="private-router-password",  # noqa: S106
+        endpoint_candidates={
+            "test": (
+                EndpointCapability(
+                    "test", "data/Test.json", authenticated=case != "public"
+                ),
+            ),
+        }
+        if case in {"public", "protected"}
+        else {},
+    )
+    get_json = AsyncMock(wraps=client.get_json)
+    if case in {"public", "protected"}:
+        get_json.side_effect = [{"device_name": "Speedport Smart 4R"}, failure]
+        client._encrypted_mode = False  # noqa: SLF001 - public status fixture
+    post_login = AsyncMock(
+        side_effect=[
+            failure if case == "challenge" else {"challenge": challenge},
+            failure
+            if case == "proof"
+            else {"login": "denied" if case == "invalid" else "success"},
+        ],
+    )
+    logout = AsyncMock(side_effect=[None, failure if case == "cleanup" else None])
+    with (
+        patch.object(client, "get_json", get_json),
+        patch.object(client, "logout", logout),
+        patch.object(client, "_post_json_unlocked", post_login),
+        patch.object(
+            client,
+            "get_wan_counters",
+            AsyncMock(
+                side_effect=failure if case == "wan" else SpeedportUnsupportedError
+            ),
+        ),
+        caplog.at_level("DEBUG", logger=logger),
+        pytest.raises(error_type) as raised,
+    ):
+        await client.setup()
+
+    assert type(raised.value) is error_type
+    assert logout.await_count == 2
+    if case != "invalid":
+        assert raised.value is failure
+    cause = "none" if case == "invalid" else "ValueError"
+    records = [
+        record
+        for record in caplog.records
+        if record.name == logger
+        and record.getMessage().startswith("Router setup failed:")
+    ]
+    assert len(records) == 1
+    assert records[0].getMessage() == (
+        f"Router setup failed: phase=capability_probe error={error_type.__name__} "
+        f"cause={cause} subphase={subphase}"
+    )
+    assert records[0].exc_info is None
+    assert private not in caplog.text
+    assert "private-router" not in caplog.text
+    assert challenge not in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_rejected_login_raises_typed_error() -> None:
     """Wrong password cannot degrade into empty feature data."""
     session = _FakeSession()
