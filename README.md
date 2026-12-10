@@ -109,10 +109,9 @@ source code archive.
 
 ### Beta releases
 
-Beta builds are created from branches matching <code>feat/*</code>, for example
-**feat/live-bandwidth**, and use versions such as
-**X.Y.Z-beta.RUN.ATTEMPT**. They may be less stable than a release from
-**main**.
+Beta builds come from same-repository pull requests labeled **beta** after CI
+passes for the current PR commit. They use versions such as
+**X.Y.Z-beta.RUN.1** and may be less stable than a release from **main**.
 
 To receive them in Marketplace, enable the **Pre-release** entity on the
 repository's Marketplace device page and turn it on. In legacy HACS, enable
