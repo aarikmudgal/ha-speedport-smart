@@ -15,14 +15,11 @@ Search existing
 requests. Open a focused issue before a large feature, protocol expansion, or
 behavioral redesign so scope and router evidence can be agreed first.
 
-Use a branch matching <code>feat/*</code>, for example
-**feat/live-bandwidth**, for feature work. Pushes to a maintainer-owned feature
-branch can publish an automated beta prerelease; never include credentials, raw
-router payloads, or private identifiers in a branch.
-
-Before the first beta, set both source version files to the next intended
-stable version. A feature branch based on an already released version is not a
-valid beta line.
+Use a focused topic branch. To publish a test beta from a same-repository PR
+targeting **main**, a maintainer can apply the **beta** label. CI must pass on
+the latest PR commit. Do not include credentials, raw router payloads, or
+private identifiers. Automation chooses and stamps the release version, so
+routine changes do not need a source version bump.
 
 ## Development setup
 

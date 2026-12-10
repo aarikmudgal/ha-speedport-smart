@@ -302,7 +302,7 @@ def test_beta_release_does_not_require_or_read_stable_notes(tmp_path: Path) -> N
 
 @pytest.mark.parametrize("prerelease", [True, False])
 @pytest.mark.parametrize("tag_exists", [True, False])
-def test_publish_workflow_attaches_notes_only_for_stable(
+def test_publish_workflow_uses_provenance_notes(
     tmp_path: Path, *, prerelease: bool, tag_exists: bool
 ) -> None:
     """Run the actual publish shell with an offline gh argument recorder."""
@@ -315,29 +315,36 @@ def test_publish_workflow_attaches_notes_only_for_stable(
     assert names.index("Resolve release metadata") < names.index(
         "Build deterministic release assets"
     )
-    assert publish["if"] == "steps.existing.outputs.skip != 'true'"
-    assert workflow["jobs"]["publish"]["if"] == (
-        "github.event.workflow_run.conclusion == 'success' && "
-        "github.event.workflow_run.event == 'push'"
-    )
-    assert publish["env"].get("BASE_VERSION") == (
-        "${{ steps.metadata.outputs.base_version }}"
-    )
+    assert "steps.existing.outputs.skip == 'false'" in publish["if"]
+    assert "steps.gate.outputs.channel" in publish["if"]
     tag = "v0.1.0-beta.5.1" if prerelease else "v0.1.0"
+    eligible_pull = {
+        "state": "open",
+        "base": {"ref": "main"},
+        "head": {"repo": {"full_name": "owner/repository"}, "sha": "tested-commit"},
+        "labels": [{"name": "beta"}],
+    }
+    (tmp_path / "speedport-releases.json").write_text("[]", encoding="utf-8")
+    mock_gh = """gh() {
+  if [[ "$1" == api ]]; then
+    printf '%s' "$TEST_PULL"
+  else
+    printf '%s\\0' "$@"
+  fi
+}
+"""
     result = subprocess.run(  # noqa: S603 -- gh is a shell function; no network command runs.
-        [
-            "/bin/bash",
-            "-c",
-            "gh() { printf '%s\\0' \"$@\"; }\n" + publish["run"],
-        ],
+        ["/bin/bash", "-c", mock_gh + publish["run"]],
         cwd=tmp_path,
         env={
             "ARCHIVE": "release.zip",
-            "BASE_VERSION": "0.1.0",
+            "NOTES": "release-notes.md",
+            "PR_NUMBER": "16",
+            "RUNNER_TEMP": str(tmp_path),
+            "TEST_PULL": json.dumps(eligible_pull),
             "CHECKSUMS": "SHA256SUMS",
             "GITHUB_REPOSITORY": "owner/repository",
             "PRERELEASE": str(prerelease).lower(),
-            "RELEASE_NAME": tag,
             "SOURCE_SHA": "tested-commit",
             "TAG": tag,
             "TAG_EXISTS": str(tag_exists).lower(),
@@ -356,14 +363,106 @@ def test_publish_workflow_attaches_notes_only_for_stable(
         "owner/repository",
         "--title",
         tag,
+        "--notes-file",
+        "release-notes.md",
         "--generate-notes",
         *(["--verify-tag"] if tag_exists else ["--target", "tested-commit"]),
-        *(
-            ["--prerelease", "--latest=false"]
-            if prerelease
-            else ["--latest", "--notes-file", "source/docs/releases/0.1.0.md"]
-        ),
+        *(["--prerelease", "--latest=false"] if prerelease else ["--latest"]),
     ]
+
+
+@pytest.mark.parametrize(
+    ("event", "pr_state", "labeled", "same_head", "all_green", "expected"),
+    [
+        ("push", "merged", False, True, True, "stable"),
+        ("push", "direct", False, True, True, ""),
+        ("pull_request", "open", True, True, True, "beta"),
+        ("pull_request", "open", False, True, True, ""),
+        ("pull_request", "open", True, False, True, ""),
+        ("pull_request", "closed", True, True, True, ""),
+        ("pull_request", "open", True, True, False, ""),
+    ],
+)
+def test_release_gate(
+    tmp_path: Path,
+    event: str,
+    pr_state: str,
+    *,
+    labeled: bool,
+    same_head: bool,
+    all_green: bool,
+    expected: str,
+) -> None:
+    """Check release eligibility using the workflow's actual Bash gate."""
+    root = Path(__file__).parents[1]
+    workflow = yaml.safe_load((root / ".github/workflows/release.yml").read_text())
+    steps = workflow["jobs"]["publish"]["steps"]
+    gate = next(step for step in steps if step.get("id") == "gate")
+    sha = "a" * 40
+    pull = {
+        "state": pr_state,
+        "base": {"ref": "main"},
+        "head": {
+            "repo": {"full_name": "owner/repository"},
+            "sha": sha if same_head else "b" * 40,
+        },
+        "labels": [{"name": "beta"}] if labeled else [],
+    }
+    names = (
+        "Minimum Home Assistant, frontend, and package",
+        "Current Home Assistant compatibility",
+        "Hassfest",
+        "HACS",
+    )
+    jobs = [
+        {
+            "name": name,
+            "conclusion": "success" if all_green or name != "HACS" else "failure",
+            "steps": [
+                {"name": "Verify exact checkout for release", "conclusion": "success"}
+            ],
+        }
+        for name in names
+    ]
+    merged_pull = {
+        "base": {"ref": "main"},
+        "merged_at": "2026-12-10T00:00:00Z",
+        "merge_commit_sha": sha,
+        "number": 16,
+    }
+    output = tmp_path / "github-output"
+    mock_gh = """gh() {
+  case "$*" in
+    *"/commits/"*) printf '%s' "$TEST_MERGED_PR" ;;
+    *"/pulls/"*) printf '%s' "$TEST_PULL" ;;
+    *"/actions/runs/"*) printf '%s' "$TEST_JOBS" ;;
+    *) return 2 ;;
+  esac
+}
+"""
+    subprocess.run(  # noqa: S603 -- gh is a shell function; no network command runs.
+        ["/bin/bash", "-c", mock_gh + gate["run"]],
+        env={
+            "CI_EVENT": event,
+            "CI_RUN_ATTEMPT": "1",
+            "CI_RUN_ID": "20",
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_REPOSITORY": "owner/repository",
+            "PR_NUMBER": "16",
+            "SOURCE_SHA": sha,
+            "TEST_JOBS": json.dumps([{"jobs": jobs}]),
+            "TEST_MERGED_PR": json.dumps(
+                [[merged_pull]] if pr_state == "merged" else [[]]
+            ),
+            "TEST_PULL": json.dumps(pull),
+        },
+        check=True,
+        capture_output=True,
+    )
+    if expected:
+        assert output.read_text(encoding="utf-8") == f"channel={expected}\npr=16\n"
+    else:
+        assert not output.exists()
 
 
 def test_stable_changelog_requires_version_link(tmp_path: Path) -> None:

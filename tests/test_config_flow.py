@@ -21,6 +21,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.speedport_smart.api import (
     SpeedportAuthenticationError,
+    SpeedportClient,
     SpeedportConnectionError,
     SpeedportInvalidCredentialsError,
     SpeedportSessionBusyError,
@@ -836,6 +837,37 @@ async def test_validate_input_maps_protocol_errors(
     ):
         await async_validate_input(hass, USER_INPUT, session=MagicMock())
     client.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize("phase", ["public_status", "capability_probe"])
+async def test_validate_input_logs_setup_failure_phase(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, phase: str
+) -> None:
+    """Identify the failing setup step without logging exception details."""
+    logger = "custom_components.speedport_smart.api.client"
+    failure = SpeedportConnectionError("private router response")
+    failure.__cause__ = OSError("private transport details")
+    with (
+        patch.object(SpeedportClient, "get_status") as get_status,
+        patch.object(SpeedportClient, "probe_capabilities") as probe_capabilities,
+        caplog.at_level("DEBUG", logger=logger),
+    ):
+        failed_step = get_status if phase == "public_status" else probe_capabilities
+        failed_step.side_effect = failure
+        with pytest.raises(CannotConnectError) as raised:
+            await async_validate_input(hass, USER_INPUT, session=MagicMock())
+
+    assert raised.value.__cause__ is failure
+    get_status.assert_awaited_once()
+    if phase == "public_status":
+        probe_capabilities.assert_not_awaited()
+    else:
+        probe_capabilities.assert_awaited_once()
+    records = caplog.get_records("call")
+    messages = [record.getMessage() for record in records if record.name == logger]
+    expected = f"Router setup failed: phase={phase}"
+    assert messages == [f"{expected} error=SpeedportConnectionError cause=OSError"]
+    assert all(record.exc_info is None for record in records if record.name == logger)
 
 
 async def test_validate_input_fallback_title(
