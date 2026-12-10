@@ -8,7 +8,7 @@ on:
   pull_request:
     branches:
       - main
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened]
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
@@ -60,6 +60,11 @@ jobs:
 
       - name: Validate repository and release metadata
         run: python scripts/release_metadata.py
+
+      - name: Test release automation
+        run: |
+          bash scripts/test_beta_release_comment.sh
+          bash scripts/test_wait_for_codeql.sh
 
       - name: Check frontend syntax
         run: |
