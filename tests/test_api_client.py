@@ -2872,7 +2872,10 @@ async def test_setup_logs_only_the_failing_probe_subphase(
         endpoint_candidates={
             "test": (
                 EndpointCapability(
-                    "test", "data/Test.json", authenticated=case != "public"
+                    "test",
+                    "data/Test.json",
+                    authenticated=case != "public",
+                    automatic_probe=True,
                 ),
             ),
         }
