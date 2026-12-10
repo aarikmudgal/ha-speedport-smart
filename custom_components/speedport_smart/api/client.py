@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import logging
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -58,6 +59,8 @@ from .exceptions import (
     SpeedportUnsupportedError,
 )
 from .totr64 import SOAP_ACTION, build_get_parameter_values, parse_get_parameter_values
+
+_LOGGER = logging.getLogger(__name__)
 
 _HTTP_TOKEN_PATTERNS: Final = (
     re.compile(r"var\s+_httoken\s*=\s*[\"']?(\d+)[\"']?\s*;"),
@@ -1626,10 +1629,22 @@ class SpeedportClient:
         self, *, allow_protected_degraded: bool = False
     ) -> CapabilityReport:
         """Verify public status and discover non-mutating capabilities."""
-        await self.get_status()
-        return await self.probe_capabilities(
-            allow_protected_degraded=allow_protected_degraded
-        )
+        phase = "public_status"
+        try:
+            await self.get_status()
+            phase = "capability_probe"
+            return await self.probe_capabilities(
+                allow_protected_degraded=allow_protected_degraded
+            )
+        except SpeedportError as err:
+            cause = err.__cause__
+            _LOGGER.debug(
+                "Router setup failed: phase=%s error=%s cause=%s",
+                phase,
+                type(err).__name__,
+                type(cause).__name__ if cause is not None else "none",
+            )
+            raise
 
     async def capture_candidate_inventory(self) -> CandidateInventoryResult:
         """Capture every safe candidate schema without changing capabilities."""
