@@ -25,11 +25,12 @@ jobs:
         github.event.workflow_run.head_branch == 'main') ||
        github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: write
       actions: read
-      pull-requests: read
+      checks: read
+      pull-requests: write
     env:
       SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
@@ -69,10 +70,9 @@ jobs:
             pull="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr")"
             if ! jq -e --arg sha "$SOURCE_SHA" --arg repo "$GITHUB_REPOSITORY" '
                 .state == "open" and .base.ref == "main" and
-                .head.repo.full_name == $repo and .head.sha == $sha and
-                any(.labels[]; .name == "beta")
+                .head.repo.full_name == $repo and .head.sha == $sha
               ' <<<"$pull" >/dev/null; then
-              echo "PR is not opted in or this revision is no longer current."
+              echo "PR is closed, no longer targets main, or its head has changed."
               exit 0
             fi
           fi
@@ -86,6 +86,7 @@ jobs:
             (["Minimum Home Assistant, frontend, and package",
               "Current Home Assistant compatibility", "Hassfest", "HACS"] - $passed
               | length == 0) and
+            all(.[]; .conclusion == "success") and
             any(.[]; .name == "Minimum Home Assistant, frontend, and package" and
               any(.steps[]; .name == "Verify exact checkout for release" and
                 .conclusion == "success"))
@@ -113,6 +114,15 @@ jobs:
           ref: ${{ github.sha }}
           path: tooling
           persist-credentials: false
+
+      - name: Wait for CodeQL on the tested revision
+        if: steps.gate.outputs.channel != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ steps.gate.outputs.channel }}
+          PR_NUMBER: ${{ steps.gate.outputs.pr }}
+        run: bash tooling/scripts/wait_for_codeql.sh
 
       - name: Set up Python
         if: steps.gate.outputs.channel != ''
@@ -238,6 +248,7 @@ jobs:
           echo "tag_exists=$tag_exists" >>"$GITHUB_OUTPUT"
 
       - name: Publish GitHub release
+        id: publish
         if: steps.gate.outputs.channel != '' && steps.existing.outputs.skip == 'false'
         shell: bash
         env:
@@ -266,8 +277,7 @@ jobs:
             pull="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
             if ! jq -e --arg sha "$SOURCE_SHA" --arg repo "$GITHUB_REPOSITORY" '
               .state == "open" and .base.ref == "main" and
-              .head.repo.full_name == $repo and .head.sha == $sha and
-              any(.labels[]; .name == "beta")
+              .head.repo.full_name == $repo and .head.sha == $sha
             ' <<<"$pull" >/dev/null; then
               echo "PR is no longer eligible for a beta; nothing to publish."
               exit 0
@@ -291,3 +301,16 @@ jobs:
           fi
 
           gh "${args[@]}"
+          echo "published=true" >>"$GITHUB_OUTPUT"
+
+      - name: Comment with the beta release
+        if: >-
+          steps.gate.outputs.channel == 'beta' &&
+          (steps.publish.outputs.published == 'true' || steps.existing.outputs.skip == 'true')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.gate.outputs.pr }}
+          TAG: ${{ steps.metadata.outputs.tag }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: bash tooling/scripts/comment_beta_release.sh
