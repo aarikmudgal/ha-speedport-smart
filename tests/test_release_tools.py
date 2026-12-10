@@ -353,7 +353,8 @@ def test_publish_workflow_uses_provenance_notes(
         check=True,
         capture_output=True,
     )
-    assert (tmp_path / "github-output").read_text(encoding="utf-8") == "published=true\n"
+    output = tmp_path / "github-output"
+    assert output.read_text(encoding="utf-8") == "published=true\n"
     args = result.stdout.decode().split("\0")[:-1]
     assert args == [
         "release",
