@@ -19,7 +19,7 @@ versions together only when deliberately requesting a higher version floor.
 ## Stable releases
 
 A PR merged into **main** publishes a stable release after the post-merge
-CI run succeeds for that exact merge result. Branch pushes, PR checks,
+CI and CodeQL runs succeed for that exact merge result. Branch pushes, PR checks,
 scheduled runs and direct pushes without a corresponding merged PR do not
 publish stable releases. Main push CI runs and release runs are queued, so
 nearby merges do not cancel one another. A late rerun cannot put older code
@@ -32,21 +32,25 @@ original release rather than replacing it.
 
 ## Beta releases
 
-Apply the **beta** label to an open, same-repository PR targeting **main** to
-request a prerelease. If the label does not exist, create it in the repository
-first. CI runs when the label is added or the branch is updated. All four
-release checks must pass on the current PR head. A fork, closed PR, removed
-label, or outdated revision cannot publish. A plain feature-branch push is
-not itself a beta request.
+Every open PR from a branch in this repository targeting **main** publishes
+a prerelease automatically after all CI and CodeQL checks pass on its exact current head. No label is needed. A new commit runs CI again and gets its own beta
+after passing. Failed checks, closed PRs, and runs for superseded commits
+do not publish. Fork PRs still run CI but cannot publish to the official
+prerelease channel. Plain feature-branch pushes do not publish.
 
-GitHub prereleases do not replace the latest stable release. Marketplace or
+After both release assets are available, the workflow posts one PR comment
+with the tag, tested commit, and links to the ZIP and CI run. Rerunning the
+same PR and commit reuses the release and only posts if its comment is
+missing. A prerelease does not replace the latest stable. Marketplace or
 HACS users can enable prereleases and choose the exact beta when testing.
-A rerun for the same PR and commit does not create another beta.
 
 ## What CI establishes
 
-The four checks cover the pinned minimum and current Home Assistant test
-lanes, Hassfest, and HACS. The pinned Home Assistant versions are **2025.12.0**
+CI covers the pinned minimum and current Home Assistant test lanes, Hassfest,
+and HACS. The release gate requires every CI job to succeed, plus the separate
+CodeQL run for the same commit and its PR summary check, when applicable.
+It waits briefly for the scan; a failed, missing, or timed-out result blocks
+publication. Retry the release workflow after the exact revision passes. The pinned Home Assistant versions are **2025.12.0**
 and **2026.8.3**; a green run does not establish a result on newer Home
 Assistant releases or physical routers. PR CI checks out the exact head for
 packaging; post-merge CI tests the resulting **main** commit before publishing.
