@@ -4046,7 +4046,6 @@ class SpeedportClient:
                 headers=headers,
                 data=body,
                 allow_error_body=True,
-                totr64_read=True,
             )
             try:
                 return parse_get_parameter_values(text)
@@ -4195,8 +4194,12 @@ class SpeedportClient:
         headers: Mapping[str, str],
         data: str | None = None,
         allow_error_body: bool = False,
-        totr64_read: bool = False,
     ) -> str:
+        totr64_read = (
+            method == "POST"
+            and url == self._tr064_url
+            and headers.get("SOAPAction") == SOAP_ACTION
+        )
         kwargs: dict[str, Any] = {
             "headers": dict(headers),
             "timeout": self._timeout,
