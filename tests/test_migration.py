@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ha_fixture_compat import MockConfigEntry
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.speedport_smart.const import DOMAIN
 from custom_components.speedport_smart.migration import (

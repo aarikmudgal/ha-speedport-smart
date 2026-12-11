@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
+from ha_fixture_compat import MockConfigEntry
 from homeassistant.components.update import UpdateEntityFeature
 from homeassistant.const import STATE_HOME, STATE_NOT_HOME, EntityCategory
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.speedport_smart.api import SpeedportSessionBusyError
 from custom_components.speedport_smart.button import (

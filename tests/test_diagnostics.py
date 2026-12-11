@@ -6,7 +6,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from ha_fixture_compat import MockConfigEntry
 
 from custom_components.speedport_smart.const import (
     CONF_HOST,
