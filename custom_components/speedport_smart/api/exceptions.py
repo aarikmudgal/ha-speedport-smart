@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Literal
 
+type _ToTR64RefusalReason = Literal["http_401", "http_403", "login_redirect", "unknown"]
+
 
 class SpeedportError(Exception):
     """Base Speedport protocol error."""
@@ -29,10 +31,7 @@ class SpeedportToTR64AccessDeniedError(SpeedportAuthenticationError):
     """The separate ToTR64 service refused a read."""
 
     def __init__(
-        self,
-        message: str,
-        *,
-        reason: Literal["http_401", "http_403", "login_redirect", "unknown"] = "unknown",
+        self, message: str, *, reason: _ToTR64RefusalReason = "unknown"
     ) -> None:
         """Store only a fixed response category, never router response details."""
         super().__init__(message)

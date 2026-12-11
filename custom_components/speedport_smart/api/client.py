@@ -80,6 +80,8 @@ _LOGIN_MARKERS: Final = (
 _MAX_INTERFACE_COUNT: Final = 64
 _MAX_INTERFACE_SCAN: Final = 16
 _HTTP_BAD_REQUEST: Final = 400
+_HTTP_UNAUTHORIZED: Final = 401
+_HTTP_FORBIDDEN: Final = 403
 _HTTP_NOT_FOUND: Final = 404
 _LOGOUT_REFERER: Final = "html/content/overview/index.html"
 _LOGOUT_SETTLE_SECONDS: Final = 0.5
@@ -4230,12 +4232,16 @@ class SpeedportClient:
                     raise SpeedportProtocolError(
                         f"Unexpected router redirect: HTTP {response.status}"
                     )
-                if response.status in {401, 403}:
+                if response.status in {_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN}:
                     self._invalidate_authentication()
                     if totr64_read:
                         raise SpeedportToTR64AccessDeniedError(
                             "Router denied access to the ToTR64 service",
-                            reason="http_401" if response.status == 401 else "http_403",
+                            reason=(
+                                    "http_401"
+                                    if response.status == _HTTP_UNAUTHORIZED
+                                    else "http_403"
+                                ),
                         )
                     raise SpeedportAuthenticationError(
                         f"Router rejected request: HTTP {response.status}"
