@@ -3003,21 +3003,18 @@ async def test_setup_continues_to_web_login_when_totr64_read_is_denied(
 
 
 @pytest.mark.asyncio
-async def test_setup_does_not_ignore_unexpected_totr64_redirect() -> None:
-    """A non-login redirect remains a protocol error."""
+async def test_totr64_read_does_not_reclassify_unexpected_redirect() -> None:
+    """A non-login redirect remains a protocol error, not an access denial."""
     session = _FakeSession()
-    session.add(encode_payload('{"device_name":"Speedport Smart 4R"}'))
     session.add("", status=302, headers={"Location": "/maintenance"})
-    client = SpeedportClient(  # type: ignore[arg-type]
-        session,
-        "speedport.ip",
-        password="router-password",  # noqa: S106
-    )
+    client = SpeedportClient(session, "speedport.ip")  # type: ignore[arg-type]
 
     with pytest.raises(SpeedportProtocolError, match="Unexpected router redirect"):
-        await client.setup()
+        await client._get_parameter_values_unlocked(  # noqa: SLF001
+            ("Device.IP.InterfaceNumberOfEntries",)
+        )
 
-    assert len(session.requests) == 2
+    assert len(session.requests) == 1
 
 
 @pytest.mark.asyncio
