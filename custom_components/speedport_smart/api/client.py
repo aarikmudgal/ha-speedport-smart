@@ -4238,10 +4238,10 @@ class SpeedportClient:
                         raise SpeedportToTR64AccessDeniedError(
                             "Router denied access to the ToTR64 service",
                             reason=(
-                                    "http_401"
-                                    if response.status == _HTTP_UNAUTHORIZED
-                                    else "http_403"
-                                ),
+                                "http_401"
+                                if response.status == _HTTP_UNAUTHORIZED
+                                else "http_403"
+                            ),
                         )
                     raise SpeedportAuthenticationError(
                         f"Router rejected request: HTTP {response.status}"
