@@ -3413,26 +3413,29 @@ class SpeedportClient:
             await self._logout_unlocked()
             if self._wan_interface is not None:
                 try:
-                    return await self._read_wan_counters_unlocked(
-                        self._wan_interface,
-                        busy_retries=busy_retries,
-                    )
+                    with _setup_probe_step("counter_read"):
+                        return await self._read_wan_counters_unlocked(
+                            self._wan_interface,
+                            busy_retries=busy_retries,
+                        )
                 except SpeedportSessionBusyError:
                     raise
                 except SpeedportProtocolError:
                     self._wan_interface = None
-            interfaces = await self._discover_wan_interfaces_unlocked(
-                busy_retries=busy_retries
-            )
+            with _setup_probe_step("interface_inventory"):
+                interfaces = await self._discover_wan_interfaces_unlocked(
+                    busy_retries=busy_retries
+                )
             try:
                 interface = select_active_wan_interface(interfaces)
             except ValueError as exc:
                 raise SpeedportUnsupportedError(str(exc)) from exc
             self._wan_interface = interface
-            return await self._read_wan_counters_unlocked(
-                interface,
-                busy_retries=busy_retries,
-            )
+            with _setup_probe_step("counter_read"):
+                return await self._read_wan_counters_unlocked(
+                    interface,
+                    busy_retries=busy_retries,
+                )
 
     async def _read_wan_counters_unlocked(
         self,
@@ -3645,6 +3648,7 @@ class SpeedportClient:
                     await self.get_wan_counters()
                 tr064_ok = True
                 counters_ok = True
+                _LOGGER.debug("WAN counter probe: outcome=available")
             except SpeedportSessionBusyError as exc:
                 # A valid 9801 SOAP fault proves that ToTR64 accepted the
                 # GetParameterValues request. It does not prove that this
@@ -3657,6 +3661,16 @@ class SpeedportClient:
                 if not allow_protected_degraded:
                     raise
             except (SpeedportToTR64AccessDeniedError, SpeedportUnsupportedError) as exc:
+                if isinstance(exc, SpeedportToTR64AccessDeniedError):
+                    probe_steps = _SETUP_PROBE_FAILURES.get()
+                    stage = "unknown"
+                    if probe_steps is not None:
+                        stage = probe_steps.get(exc, "unknown")
+                    _LOGGER.debug(
+                        "WAN counter probe: outcome=refused stage=%s reason=%s",
+                        stage,
+                        exc.reason,
+                    )
                 failures["tr064"] = _failure_text(exc)
                 failures["wan_counters"] = _failure_text(exc)
 
@@ -4024,20 +4038,14 @@ class SpeedportClient:
             "User-Agent": "Home Assistant Telekom Speedport Smart",
         }
         for attempt in range(max_busy_retries + 1):
-            try:
-                text = await self._request_text_unlocked(
-                    "POST",
-                    self._tr064_url,
-                    headers=headers,
-                    data=body,
-                    allow_error_body=True,
-                )
-            except SpeedportAuthenticationError as err:
-                # A refusal from the separate SOAP service cannot validate or
-                # invalidate the password for the router's web interface.
-                raise SpeedportToTR64AccessDeniedError(
-                    "Router denied access to the ToTR64 service"
-                ) from err
+            text = await self._request_text_unlocked(
+                "POST",
+                self._tr064_url,
+                headers=headers,
+                data=body,
+                allow_error_body=True,
+                totr64_read=True,
+            )
             try:
                 return parse_get_parameter_values(text)
             except SpeedportSessionBusyError:
@@ -4052,10 +4060,11 @@ class SpeedportClient:
         parameters: dict[str, ParameterValue]
         interface_count: int | None = None
         try:
-            count_values = await self._get_parameter_values_unlocked(
-                ("Device.IP.InterfaceNumberOfEntries",),
-                busy_retries=busy_retries,
-            )
+            with _setup_probe_step("interface_count"):
+                count_values = await self._get_parameter_values_unlocked(
+                    ("Device.IP.InterfaceNumberOfEntries",),
+                    busy_retries=busy_retries,
+                )
             count_value = count_values.get("Device.IP.InterfaceNumberOfEntries")
             if count_value is not None:
                 interface_count = _as_int(count_value.value)
@@ -4184,6 +4193,7 @@ class SpeedportClient:
         headers: Mapping[str, str],
         data: str | None = None,
         allow_error_body: bool = False,
+        totr64_read: bool = False,
     ) -> str:
         kwargs: dict[str, Any] = {
             "headers": dict(headers),
@@ -4211,12 +4221,22 @@ class SpeedportClient:
                     location = response.headers.get("Location", "")
                     if "login" in location.casefold():
                         self._invalidate_authentication()
+                        if totr64_read:
+                            raise SpeedportToTR64AccessDeniedError(
+                                "Router denied access to the ToTR64 service",
+                                reason="login_redirect",
+                            )
                         raise SpeedportAuthenticationError("Router session expired")
                     raise SpeedportProtocolError(
                         f"Unexpected router redirect: HTTP {response.status}"
                     )
                 if response.status in {401, 403}:
                     self._invalidate_authentication()
+                    if totr64_read:
+                        raise SpeedportToTR64AccessDeniedError(
+                            "Router denied access to the ToTR64 service",
+                            reason="http_401" if response.status == 401 else "http_403",
+                        )
                     raise SpeedportAuthenticationError(
                         f"Router rejected request: HTTP {response.status}"
                     )

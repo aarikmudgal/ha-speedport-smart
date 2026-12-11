@@ -3003,6 +3003,69 @@ async def test_setup_continues_to_web_login_when_totr64_read_is_denied(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("stage", "status", "reason"),
+    [
+        ("interface_count", 401, "http_401"),
+        ("interface_inventory", 403, "http_403"),
+        ("counter_read", 302, "login_redirect"),
+    ],
+)
+async def test_setup_logs_only_safe_wan_refusal_categories(
+    caplog: pytest.LogCaptureFixture, stage: str, status: int, reason: str
+) -> None:
+    """Distinguish the existing WAN reads without logging router data."""
+    logger = "custom_components.speedport_smart.api.client"
+    session = _FakeSession()
+    session.add(encode_payload('{"device_name":"Speedport Smart 4R"}'))
+    if stage != "interface_count":
+        session.add(
+            _soap_response(("Device.IP.InterfaceNumberOfEntries", "1", "unsignedInt"))
+        )
+    if stage == "counter_read":
+        session.add(
+            _soap_response(
+                ("Device.IP.Interface.1.Alias", "WAN", "string"),
+                ("Device.IP.Interface.1.Status", "Up", "string"),
+                ("Device.IP.Interface.1.Enable", "true", "boolean"),
+                ("Device.IP.Interface.1.Stats.BytesReceived", "100", "unsignedLong"),
+                ("Device.IP.Interface.1.Stats.BytesSent", "50", "unsignedLong"),
+            )
+        )
+    session.add(
+        "private-router-response",
+        status=status,
+        headers=(
+            {"Location": "/login/index.html?private-router-token"}
+            if status == 302
+            else None
+        ),
+    )
+    client = SpeedportClient(  # type: ignore[arg-type]
+        session, "private-router.invalid", endpoint_candidates={}
+    )
+
+    with caplog.at_level("DEBUG", logger=logger):
+        report = await client.setup()
+
+    assert report.status_json
+    assert not report.wan_counters
+    prefix = "WAN counter probe:"
+    records = [
+        record
+        for record in caplog.records
+        if record.name == logger and record.getMessage().startswith(prefix)
+    ]
+    assert [record.getMessage() for record in records] == [
+        f"WAN counter probe: outcome=refused stage={stage} reason={reason}"
+    ]
+    assert records[0].exc_info is None
+    assert "private-router" not in caplog.text
+    request_count = {"interface_count": 1, "interface_inventory": 2, "counter_read": 3}
+    assert len(session.requests) == 1 + request_count[stage]
+
+
+@pytest.mark.asyncio
 async def test_totr64_read_does_not_reclassify_unexpected_redirect() -> None:
     """A non-login redirect remains a protocol error, not an access denial."""
     session = _FakeSession()
