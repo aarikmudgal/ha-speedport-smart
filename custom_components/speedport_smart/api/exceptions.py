@@ -23,6 +23,10 @@ class SpeedportAuthenticationError(SpeedportError):
     """Authenticated router session could not be established or continued."""
 
 
+class SpeedportToTR64AccessDeniedError(SpeedportAuthenticationError):
+    """The separate ToTR64 service refused a read."""
+
+
 class SpeedportInvalidCredentialsError(SpeedportAuthenticationError):
     """Router explicitly rejected the configured device password."""
 

@@ -2934,6 +2934,93 @@ async def test_setup_logs_only_the_failing_probe_subphase(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 403, 302])
+@pytest.mark.parametrize("allow_protected_degraded", [False, True])
+@pytest.mark.parametrize("valid_password", [False, True])
+async def test_setup_continues_to_web_login_when_totr64_read_is_denied(
+    status: int, *, allow_protected_degraded: bool, valid_password: bool
+) -> None:
+    """Optional WAN telemetry cannot block or substitute for web login."""
+    session = _FakeSession()
+    challenge = "11" * 32
+    session.add(encode_payload('{"device_name":"Speedport Smart 4R"}'))
+    headers = {"Location": "/login/index.html"} if status == 302 else None
+    session.add("ToTR64 read denied", status=status, headers=headers)
+    session.add(encode_payload(f'{{"challenge":"{challenge}"}}'))
+    session.add(
+        encode_payload(
+            '{"login":"success"}' if valid_password else '{"login":"failed"}',
+            challenge,
+        )
+    )
+    if valid_password:
+        session.add(encode_payload('{"secure":"value"}', challenge))
+    client = SpeedportClient(  # type: ignore[arg-type]
+        session,
+        "speedport.ip",
+        use_https=True,
+        password="router-password",  # noqa: S106
+        endpoint_candidates={
+            "test": (
+                EndpointCapability(
+                    "test",
+                    "data/SecureStatus.json",
+                    authenticated=True,
+                    automatic_probe=True,
+                ),
+            ),
+        },
+    )
+
+    with patch.object(client, "_logout_unlocked", AsyncMock()):
+        if valid_password:
+            report = await client.setup(
+                allow_protected_degraded=allow_protected_degraded
+            )
+            assert report.status_json
+            assert report.authenticated_json
+            assert report.supports("test")
+            assert not report.tr064
+            assert not report.wan_counters
+            assert report.failures["tr064"] == report.failures["wan_counters"]
+            assert report.failures["wan_counters"] == (
+                "SpeedportToTR64AccessDeniedError: Router denied access to the "
+                "ToTR64 service"
+            )
+        else:
+            with pytest.raises(SpeedportInvalidCredentialsError):
+                await client.setup(allow_protected_degraded=allow_protected_degraded)
+
+    parts = [urlsplit(url) for _, url, _ in session.requests]
+    assert parts[0].path == "/data/Status.json"
+    assert parts[1].port == 8443
+    assert sum(part.port == 8443 for part in parts) == 1
+    assert [part.path for part in parts[2:]] == [
+        "/data/Login.json",
+        "/data/Login.json",
+        *(["/data/SecureStatus.json"] if valid_password else []),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_setup_does_not_ignore_unexpected_totr64_redirect() -> None:
+    """A non-login redirect remains a protocol error."""
+    session = _FakeSession()
+    session.add(encode_payload('{"device_name":"Speedport Smart 4R"}'))
+    session.add("", status=302, headers={"Location": "/maintenance"})
+    client = SpeedportClient(  # type: ignore[arg-type]
+        session,
+        "speedport.ip",
+        password="router-password",  # noqa: S106
+    )
+
+    with pytest.raises(SpeedportProtocolError, match="Unexpected router redirect"):
+        await client.setup()
+
+    assert len(session.requests) == 2
+
+
+@pytest.mark.asyncio
 async def test_rejected_login_raises_typed_error() -> None:
     """Wrong password cannot degrade into empty feature data."""
     session = _FakeSession()

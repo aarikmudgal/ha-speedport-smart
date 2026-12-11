@@ -57,6 +57,7 @@ from .exceptions import (
     SpeedportMutationOutcomeUnknownError,
     SpeedportProtocolError,
     SpeedportSessionBusyError,
+    SpeedportToTR64AccessDeniedError,
     SpeedportUnsupportedError,
 )
 from .totr64 import SOAP_ACTION, build_get_parameter_values, parse_get_parameter_values
@@ -3655,7 +3656,7 @@ class SpeedportClient:
                 self._last_management_error = exc
                 if not allow_protected_degraded:
                     raise
-            except SpeedportUnsupportedError as exc:
+            except (SpeedportToTR64AccessDeniedError, SpeedportUnsupportedError) as exc:
                 failures["tr064"] = _failure_text(exc)
                 failures["wan_counters"] = _failure_text(exc)
 
@@ -4023,13 +4024,20 @@ class SpeedportClient:
             "User-Agent": "Home Assistant Telekom Speedport Smart",
         }
         for attempt in range(max_busy_retries + 1):
-            text = await self._request_text_unlocked(
-                "POST",
-                self._tr064_url,
-                headers=headers,
-                data=body,
-                allow_error_body=True,
-            )
+            try:
+                text = await self._request_text_unlocked(
+                    "POST",
+                    self._tr064_url,
+                    headers=headers,
+                    data=body,
+                    allow_error_body=True,
+                )
+            except SpeedportAuthenticationError as err:
+                # A refusal from the separate SOAP service cannot validate or
+                # invalidate the password for the router's web interface.
+                raise SpeedportToTR64AccessDeniedError(
+                    "Router denied access to the ToTR64 service"
+                ) from err
             try:
                 return parse_get_parameter_values(text)
             except SpeedportSessionBusyError:
