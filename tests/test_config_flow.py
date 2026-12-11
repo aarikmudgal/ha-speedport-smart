@@ -10,14 +10,14 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from homeassistant import config_entries
-from homeassistant.const import CONF_PASSWORD
-from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import (
+from ha_fixture_compat import (
     MockConfigEntry,
     MockModule,
     mock_integration,
 )
+from homeassistant import config_entries
+from homeassistant.const import CONF_PASSWORD
+from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.speedport_smart.api import (
     SpeedportAuthenticationError,
