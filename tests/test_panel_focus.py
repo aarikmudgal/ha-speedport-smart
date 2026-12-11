@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from inspect import signature
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -289,8 +290,23 @@ def test_lifecycle_releases_lease_and_callbacks(
     if cleanup == "unsubscribe":
         connection.subscriptions.pop(7)()
     elif cleanup == "disconnect":
-        connection.subscriptions[8] = MagicMock()
-        ActiveConnection.async_handle_close(connection)
+        other_unsubscribe = MagicMock()
+        connection.subscriptions[8] = other_unsubscribe
+        # Core delegates cleanup to an instance method on newer releases.
+        options = {}
+        if "remote" in signature(ActiveConnection).parameters:
+            options["remote"] = None
+        active = ActiveConnection(
+            connection.logger,
+            focus_env.hass,
+            MagicMock(),
+            connection.user,
+            MagicMock(),
+            **options,
+        )
+        active.subscriptions = connection.subscriptions
+        active.async_handle_close()
+        other_unsubscribe.assert_called_once_with()
         connection.logger.exception.assert_not_called()
     elif cleanup == "expiry":
         focus_env.timer.call_args.args[2](datetime(2026, 9, 3, tzinfo=UTC))

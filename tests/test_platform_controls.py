@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
+from device_info_compat import device_info_dict
 from ha_fixture_compat import MockConfigEntry
 from homeassistant.components.update import UpdateEntityFeature
 from homeassistant.const import STATE_HOME, STATE_NOT_HOME, EntityCategory
@@ -1337,7 +1338,7 @@ async def test_managed_client_controls_are_gated_and_verify_readback(
     registry_config_entry.add_to_hass(hass)
     registered_device = registry.async_get_or_create(
         config_entry_id=registry_config_entry.entry_id,
-        identifiers=name.device_info["identifiers"],
+        identifiers=device_info_dict(name.device_info)["identifiers"],
         name="Phone",
     )
     registry.async_update_device(registered_device.id, name_by_user="My phone")
@@ -1566,7 +1567,7 @@ async def test_dynamic_rule_and_client_tracker_use_stable_ids(
     assert tracker.ip_address == "192.0.2.20"
     assert tracker.source_type.value == "router"
     assert "192.0.2.20" not in tracker.unique_id
-    assert tracker.device_info["via_device"] == (
+    assert device_info_dict(tracker.device_info)["via_device"] == (
         "speedport_smart",
         "SP4R-TEST-001",
     )
