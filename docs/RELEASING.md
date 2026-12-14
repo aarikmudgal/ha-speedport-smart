@@ -18,7 +18,7 @@ versions together only when deliberately requesting a higher version floor.
 
 ## Stable releases
 
-A PR merged into **main** publishes a stable release after the post-merge
+A release-eligible PR merged into **main** publishes a stable release after the post-merge
 CI and CodeQL runs succeed for that exact merge result. Branch pushes, PR checks,
 scheduled runs and direct pushes without a corresponding merged PR do not
 publish stable releases. Main push CI runs and release runs are queued, so
@@ -30,9 +30,19 @@ GitHub generates the change list. Add human-written notes under
 The tag and release notes identify the tested commit; reruns verify the
 original release rather than replacing it.
 
+## Documentation-only changes
+
+All PRs still run CI and CodeQL. The release workflow skips publication when the
+diff contains only Markdown documentation or the dedicated release-policy files.
+For betas it compares the tested PR head with its merge base on `main`; for stable
+releases it compares the tested merge commit with the last published stable tag.
+A later release with integration or other non-documentation changes carries the
+updated docs. The Marketplace repository page uses a versioned README, so merging
+a docs-only PR updates GitHub but not the README at an existing Marketplace version.
+
 ## Beta releases
 
-Every open PR from a branch in this repository targeting **main** publishes
+Every release-eligible open PR from this repository targeting **main** publishes
 a prerelease automatically after all CI and CodeQL checks pass on its exact current head. No label is needed. A new commit runs CI again and gets its own beta
 after passing. Failed checks, closed PRs, and runs for superseded commits
 do not publish. Fork PRs still run CI but cannot publish to the official
