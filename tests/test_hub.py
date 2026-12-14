@@ -1007,6 +1007,33 @@ async def test_pending_wan_counter_capability_is_removed_after_unsupported_probe
     assert "wan_counters" not in hub.capability_report.failures
 
 
+async def test_wan_access_denial_does_not_schedule_counter_retries(
+    hass: HomeAssistant,
+    mock_speedport_client: MagicMock,
+) -> None:
+    """Setup without ToTR64 still supports public data and web features."""
+    failure = (
+        "SpeedportToTR64AccessDeniedError: Router denied access to the ToTR64 service"
+    )
+    mock_speedport_client.setup.return_value = CapabilityReport(
+        status_json=True,
+        authenticated_json=True,
+        failures=MappingProxyType({"tr064": failure, "wan_counters": failure}),
+    )
+    hub = SpeedportHub(hass, mock_speedport_client, fallback_identifier="entry")
+
+    await hub.async_setup()
+    await hub.async_update_group(PollGroup.FAST)
+    await hub.async_update_group(PollGroup.FAST)
+
+    assert hub.has_capability("status")
+    assert hub.has_capability("authenticated_json")
+    assert not hub.has_capability("tr064")
+    assert not hub.has_capability("wan_counters")
+    assert hub.get("wan.bytes_received") is None
+    mock_speedport_client.get_wan_counters.assert_not_awaited()
+
+
 async def test_repeated_wan_busy_uses_fixed_cooldown_without_raising_floor(
     hass: HomeAssistant,
     mock_speedport_client: MagicMock,

@@ -2839,6 +2839,248 @@ async def test_ambiguous_proof_response_is_released_on_close() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("case", "subphase", "error_type"),
+    [
+        ("wan", "wan_counters", SpeedportAuthenticationError),
+        ("public", "public_capability", SpeedportAuthenticationError),
+        ("challenge", "login_start", SpeedportAuthenticationError),
+        ("proof", "login_completion", SpeedportAuthenticationError),
+        ("invalid", "login_completion", SpeedportInvalidCredentialsError),
+        ("protected", "protected_capability", SpeedportAuthenticationError),
+        ("cleanup", "probe_final_logout", SpeedportAuthenticationError),
+    ],
+)
+async def test_setup_logs_only_the_failing_probe_subphase(
+    caplog: pytest.LogCaptureFixture,
+    case: str,
+    subphase: str,
+    error_type: type[SpeedportAuthenticationError],
+) -> None:
+    """Expose the failing step without logging private router or login data."""
+    logger = "custom_components.speedport_smart.api.client"
+    private = "private-response-or-session-data"
+    failure = SpeedportAuthenticationError(private)
+    failure.__cause__ = ValueError(private)
+    challenge = "11" * 32
+    session = _FakeSession()
+    session.add('{"device_name":"Speedport Smart 4R"}')
+    client = SpeedportClient(  # type: ignore[arg-type]
+        session,
+        "private-router.invalid",
+        password="private-router-password",  # noqa: S106
+        endpoint_candidates={
+            "test": (
+                EndpointCapability(
+                    "test",
+                    "data/Test.json",
+                    authenticated=case != "public",
+                    automatic_probe=True,
+                ),
+            ),
+        }
+        if case in {"public", "protected"}
+        else {},
+    )
+    get_json = AsyncMock(wraps=client.get_json)
+    if case in {"public", "protected"}:
+        get_json.side_effect = [{"device_name": "Speedport Smart 4R"}, failure]
+        client._encrypted_mode = False  # noqa: SLF001 - public status fixture
+    post_login = AsyncMock(
+        side_effect=[
+            failure if case == "challenge" else {"challenge": challenge},
+            failure
+            if case == "proof"
+            else {"login": "denied" if case == "invalid" else "success"},
+        ],
+    )
+    logout = AsyncMock(side_effect=[None, failure if case == "cleanup" else None])
+    with (
+        patch.object(client, "get_json", get_json),
+        patch.object(client, "logout", logout),
+        patch.object(client, "_post_json_unlocked", post_login),
+        patch.object(
+            client,
+            "get_wan_counters",
+            AsyncMock(
+                side_effect=failure if case == "wan" else SpeedportUnsupportedError
+            ),
+        ),
+        caplog.at_level("DEBUG", logger=logger),
+        pytest.raises(error_type) as raised,
+    ):
+        await client.setup()
+
+    assert type(raised.value) is error_type
+    assert logout.await_count == 2
+    if case != "invalid":
+        assert raised.value is failure
+    cause = "none" if case == "invalid" else "ValueError"
+    records = [
+        record
+        for record in caplog.records
+        if record.name == logger
+        and record.getMessage().startswith("Router setup failed:")
+    ]
+    assert len(records) == 1
+    assert records[0].getMessage() == (
+        f"Router setup failed: phase=capability_probe error={error_type.__name__} "
+        f"cause={cause} subphase={subphase}"
+    )
+    assert records[0].exc_info is None
+    assert private not in caplog.text
+    assert "private-router" not in caplog.text
+    assert challenge not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 403, 302])
+@pytest.mark.parametrize("allow_protected_degraded", [False, True])
+@pytest.mark.parametrize("valid_password", [False, True])
+async def test_setup_continues_to_web_login_when_totr64_read_is_denied(
+    status: int, *, allow_protected_degraded: bool, valid_password: bool
+) -> None:
+    """Optional WAN telemetry cannot block or substitute for web login."""
+    session = _FakeSession()
+    challenge = "11" * 32
+    session.add(encode_payload('{"device_name":"Speedport Smart 4R"}'))
+    headers = {"Location": "/login/index.html"} if status == 302 else None
+    session.add("ToTR64 read denied", status=status, headers=headers)
+    session.add(encode_payload(f'{{"challenge":"{challenge}"}}'))
+    session.add(
+        encode_payload(
+            '{"login":"success"}' if valid_password else '{"login":"failed"}',
+            challenge,
+        )
+    )
+    if valid_password:
+        session.add(encode_payload('{"secure":"value"}', challenge))
+    client = SpeedportClient(  # type: ignore[arg-type]
+        session,
+        "speedport.ip",
+        use_https=True,
+        password="router-password",  # noqa: S106
+        endpoint_candidates={
+            "test": (
+                EndpointCapability(
+                    "test",
+                    "data/SecureStatus.json",
+                    authenticated=True,
+                    automatic_probe=True,
+                ),
+            ),
+        },
+    )
+
+    with patch.object(client, "_logout_unlocked", AsyncMock()):
+        if valid_password:
+            report = await client.setup(
+                allow_protected_degraded=allow_protected_degraded
+            )
+            assert report.status_json
+            assert report.authenticated_json
+            assert report.supports("test")
+            assert not report.tr064
+            assert not report.wan_counters
+            assert report.failures["tr064"] == report.failures["wan_counters"]
+            assert report.failures["wan_counters"] == (
+                "SpeedportToTR64AccessDeniedError: Router denied access to the "
+                "ToTR64 service"
+            )
+        else:
+            with pytest.raises(SpeedportInvalidCredentialsError):
+                await client.setup(allow_protected_degraded=allow_protected_degraded)
+
+    parts = [urlsplit(url) for _, url, _ in session.requests]
+    assert parts[0].path == "/data/Status.json"
+    assert parts[1].port == 8443
+    assert sum(part.port == 8443 for part in parts) == 1
+    assert [part.path for part in parts[2:]] == [
+        "/data/Login.json",
+        "/data/Login.json",
+        *(["/data/SecureStatus.json"] if valid_password else []),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("stage", "status", "reason"),
+    [
+        ("interface_count", 401, "http_401"),
+        ("interface_inventory", 403, "http_403"),
+        ("counter_read", 302, "login_redirect"),
+    ],
+)
+async def test_setup_logs_only_safe_wan_refusal_categories(
+    caplog: pytest.LogCaptureFixture, stage: str, status: int, reason: str
+) -> None:
+    """Distinguish the existing WAN reads without logging router data."""
+    logger = "custom_components.speedport_smart.api.client"
+    session = _FakeSession()
+    session.add(encode_payload('{"device_name":"Speedport Smart 4R"}'))
+    if stage != "interface_count":
+        session.add(
+            _soap_response(("Device.IP.InterfaceNumberOfEntries", "1", "unsignedInt"))
+        )
+    if stage == "counter_read":
+        session.add(
+            _soap_response(
+                ("Device.IP.Interface.1.Alias", "WAN", "string"),
+                ("Device.IP.Interface.1.Status", "Up", "string"),
+                ("Device.IP.Interface.1.Enable", "true", "boolean"),
+                ("Device.IP.Interface.1.Stats.BytesReceived", "100", "unsignedLong"),
+                ("Device.IP.Interface.1.Stats.BytesSent", "50", "unsignedLong"),
+            )
+        )
+    session.add(
+        "private-router-response",
+        status=status,
+        headers=(
+            {"Location": "/login/index.html?private-router-token"}
+            if status == 302
+            else None
+        ),
+    )
+    client = SpeedportClient(  # type: ignore[arg-type]
+        session, "private-router.invalid", endpoint_candidates={}
+    )
+
+    with caplog.at_level("DEBUG", logger=logger):
+        report = await client.setup()
+
+    assert report.status_json
+    assert not report.wan_counters
+    prefix = "WAN counter probe:"
+    records = [
+        record
+        for record in caplog.records
+        if record.name == logger and record.getMessage().startswith(prefix)
+    ]
+    assert [record.getMessage() for record in records] == [
+        f"WAN counter probe: outcome=refused stage={stage} reason={reason}"
+    ]
+    assert records[0].exc_info is None
+    assert "private-router" not in caplog.text
+    request_count = {"interface_count": 1, "interface_inventory": 2, "counter_read": 3}
+    assert len(session.requests) == 1 + request_count[stage]
+
+
+@pytest.mark.asyncio
+async def test_totr64_read_does_not_reclassify_unexpected_redirect() -> None:
+    """A non-login redirect remains a protocol error, not an access denial."""
+    session = _FakeSession()
+    session.add("", status=302, headers={"Location": "/maintenance"})
+    client = SpeedportClient(session, "speedport.ip")  # type: ignore[arg-type]
+
+    with pytest.raises(SpeedportProtocolError, match="Unexpected router redirect"):
+        await client._get_parameter_values_unlocked(  # noqa: SLF001
+            ("Device.IP.InterfaceNumberOfEntries",)
+        )
+
+    assert len(session.requests) == 1
+
+
+@pytest.mark.asyncio
 async def test_rejected_login_raises_typed_error() -> None:
     """Wrong password cannot degrade into empty feature data."""
     session = _FakeSession()
