@@ -1,5 +1,22 @@
 # WAN polling
 
+## WAN polling over HTTP
+
+On a Speedport Smart 4R Typ A running firmware `010152.5.0.001.2`, WAN polling
+worked only over HTTP in the [reported setup](https://github.com/aarikmudgal/ha-speedport-smart/issues/16#issuecomment-7702668846).
+The router refused the optional WAN discovery request over HTTPS with HTTP 401,
+even though setup and other sensors worked. After switching to HTTP and
+restarting Home Assistant, the WAN probe succeeded and the WAN sensors appeared.
+This result does not establish a limitation on other models or firmware.
+
+The **Use HTTPS** setting controls both normal router access and WAN polling.
+HTTP does not encrypt the transport. Consider it only on a trusted local network
+where the router already supports HTTP and you accept that trade-off. You can
+keep HTTPS enabled and use the integration without WAN counters. The integration
+does not switch to HTTP automatically.
+
+## Polling cadence
+
 In Auto mode, WAN polling starts at a five-second interval. After five consecutive
 successful WAN reads at that interval, it moves one second faster: four seconds,
 three seconds, two seconds, then one second. Five successful reads at one second
