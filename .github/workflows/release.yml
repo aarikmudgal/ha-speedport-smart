@@ -97,11 +97,6 @@ jobs:
 
           echo "channel=$channel" >>"$GITHUB_OUTPUT"
           echo "pr=$pr" >>"$GITHUB_OUTPUT"
-          if [[ "$channel" == "beta" ]]; then
-            base_sha="$(jq -er '.base.sha' <<<"$pull")"
-            [[ "$base_sha" =~ ^[0-9a-f]{40}$ ]]
-            echo "base_sha=$base_sha" >>"$GITHUB_OUTPUT"
-          fi
 
       - name: Check out tested source
         if: steps.gate.outputs.channel != ''
@@ -144,7 +139,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CHANNEL: ${{ steps.gate.outputs.channel }}
           PR_NUMBER: ${{ steps.gate.outputs.pr }}
-          PR_BASE_SHA: ${{ steps.gate.outputs.base_sha }}
         run: |
           set -euo pipefail
           test "$(git -C ../source rev-parse HEAD)" = "$SOURCE_SHA"
@@ -155,11 +149,19 @@ jobs:
             .tag_name | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))
           ] | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last // empty' \
             "$RUNNER_TEMP/speedport-releases.json")"
-          echo "previous_stable=$previous" >>"$GITHUB_OUTPUT"
           baseline=""
           if [[ "$CHANNEL" == "beta" ]]; then
-            [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
-            baseline="$(git -C ../source merge-base "$PR_BASE_SHA" "$SOURCE_SHA")"
+            pull="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
+            if ! jq -e --arg sha "$SOURCE_SHA" --arg repo "$GITHUB_REPOSITORY" '
+                .state == "open" and .base.ref == "main" and
+                .head.repo.full_name == $repo and .head.sha == $sha
+              ' <<<"$pull" >/dev/null; then
+              echo "PR is no longer eligible for a beta; nothing to publish."
+              exit 0
+            fi
+            base_sha="$(jq -er '.base.sha' <<<"$pull")"
+            [[ "$base_sha" =~ ^[0-9a-f]{40}$ ]]
+            baseline="$(git -C ../source merge-base "$base_sha" "$SOURCE_SHA")"
           elif [[ -n "$previous" ]]; then
             baseline="$(git -C ../source rev-parse --verify "refs/tags/${previous}^{commit}")"
             if [[ "$baseline" == "$SOURCE_SHA" ]]; then
@@ -283,7 +285,10 @@ jobs:
 
       - name: Publish GitHub release
         id: publish
-        if: steps.metadata.outputs.tag != '' && steps.existing.outputs.skip == 'false'
+        if: >-
+          steps.gate.outputs.channel != '' &&
+          steps.metadata.outputs.tag != '' &&
+          steps.existing.outputs.skip == 'false'
         shell: bash
         env:
           ARCHIVE: ${{ runner.temp }}/telekom-speedport-smart-release/speedport_smart.zip
@@ -294,7 +299,6 @@ jobs:
           NOTES: ${{ runner.temp }}/speedport-release-notes.md
           TAG: ${{ steps.metadata.outputs.tag }}
           TAG_EXISTS: ${{ steps.existing.outputs.tag_exists }}
-          PREVIOUS_STABLE: ${{ steps.metadata.outputs.previous_stable }}
         run: |
           set -euo pipefail
           args=(release create "$TAG" "$ARCHIVE" "$CHECKSUMS" \
@@ -319,7 +323,11 @@ jobs:
             fi
             args+=(--prerelease --latest=false)
           else
-            previous="$PREVIOUS_STABLE"
+            previous="$(jq -r '[
+              .[] | select(.draft == false and .prerelease == false) |
+              .tag_name | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))
+            ] | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last // empty' \
+              "$RUNNER_TEMP/speedport-releases.json")"
             if [[ -n "$previous" ]]; then
               status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$previous...$SOURCE_SHA" \
                 --jq '.status')"
