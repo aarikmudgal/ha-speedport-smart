@@ -6,6 +6,8 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
+from device_info_compat import device_info_dict
+
 from custom_components.speedport_smart.const import DOMAIN
 from custom_components.speedport_smart.coordinator import (
     PollGroup,
@@ -38,8 +40,9 @@ async def test_router_and_child_device_metadata(
     assert router_entity.available
     assert router_entity.unique_id == "SP4R-TEST-001_firmware"
     assert router_entity.value == "010152.5.0.001.0"
-    assert router_entity.device_info["identifiers"] == {(DOMAIN, "SP4R-TEST-001")}
-    assert router_entity.device_info["configuration_url"] == "http://speedport.ip"
+    router_info = device_info_dict(router_entity.device_info)
+    assert router_info["identifiers"] == {(DOMAIN, "SP4R-TEST-001")}
+    assert router_info["configuration_url"] == "http://speedport.ip"
     assert router_entity.group_snapshot is None
 
     child = SpeedportDevice(
@@ -56,11 +59,9 @@ async def test_router_and_child_device_metadata(
     )
     assert child_entity.available
     assert child_entity.unique_id == "SP4R-TEST-001_mesh_node-serial_status"
-    assert child_entity.device_info["via_device"] == (
-        DOMAIN,
-        "SP4R-TEST-001",
-    )
-    assert "configuration_url" not in child_entity.device_info
+    child_info = device_info_dict(child_entity.device_info)
+    assert child_info["via_device"] == (DOMAIN, "SP4R-TEST-001")
+    assert "configuration_url" not in child_info
     assert not SpeedportEntity(
         hub,
         coordinator,

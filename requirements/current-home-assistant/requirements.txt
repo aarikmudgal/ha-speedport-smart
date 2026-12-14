@@ -1,3 +1,4 @@
-# Match the newest stable Home Assistant; this package also publishes beta fixtures.
-pytest-homeassistant-custom-component==0.13.357
+# Match the stable Home Assistant Core release with its official test fixtures.
+pytest-homeassistant==2026.12.2
 aioresponses>=0.7.8
+pytest-cov>=7.0.0

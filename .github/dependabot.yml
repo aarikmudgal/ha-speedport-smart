@@ -45,7 +45,7 @@ updates:
       time: "04:45"
       timezone: Europe/Berlin
     allow:
-      - dependency-name: pytest-homeassistant-custom-component
+      - dependency-name: pytest-homeassistant
     labels:
       - dependencies
     open-pull-requests-limit: 1

@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
 
+from ha_fixture_compat import MockConfigEntry
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.speedport_smart.const import DOMAIN
 from custom_components.speedport_smart.repairs import async_create_fix_flow

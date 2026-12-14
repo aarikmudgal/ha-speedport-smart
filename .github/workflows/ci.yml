@@ -46,6 +46,9 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install '.[test]'
 
+      - name: Report minimum Home Assistant Core version
+        run: python -m pip show homeassistant
+
       - name: Lint Python
         run: ruff check .
 
@@ -123,8 +126,20 @@ jobs:
       - name: Install current Home Assistant test dependencies
         run: python -m pip install -r requirements/current-home-assistant/requirements.txt
 
+      - name: Verify the installed Home Assistant Core version
+        run: |
+          python - <<'PY'
+          from importlib.metadata import version
+
+          core = version("homeassistant")
+          fixtures = version("pytest-homeassistant")
+          print(f"Home Assistant Core: {core}; test fixtures: {fixtures}")
+          if core != fixtures:
+              raise SystemExit("Home Assistant Core and fixtures are out of sync")
+          PY
+
       - name: Run tests against current Home Assistant
-        run: pytest
+        run: pytest -p no:respx
 
   hassfest:
     name: Hassfest

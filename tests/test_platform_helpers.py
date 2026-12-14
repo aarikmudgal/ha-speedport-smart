@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from device_info_compat import device_info_dict
 
 from custom_components.speedport_smart.const import DOMAIN
 from custom_components.speedport_smart.platform_helpers import (
@@ -142,9 +143,10 @@ def test_child_device_requires_stable_identity() -> None:
         },
     )
     assert info is not None
-    assert info["identifiers"] == {(DOMAIN, "mesh:node-1")}
-    assert info["via_device"] == (DOMAIN, "router-1")
-    assert info["name"] == "Living room"
+    fields = device_info_dict(info)
+    assert fields["identifiers"] == {(DOMAIN, "mesh:node-1")}
+    assert fields["via_device"] == (DOMAIN, "router-1")
+    assert fields["name"] == "Living room"
 
 
 def test_telephone_line_child_rejects_phone_number_identity() -> None:

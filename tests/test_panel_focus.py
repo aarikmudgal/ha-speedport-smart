@@ -289,8 +289,14 @@ def test_lifecycle_releases_lease_and_callbacks(
     if cleanup == "unsubscribe":
         connection.subscriptions.pop(7)()
     elif cleanup == "disconnect":
-        connection.subscriptions[8] = MagicMock()
-        ActiveConnection.async_handle_close(connection)
+        other_unsubscribe = MagicMock()
+        connection.subscriptions[8] = other_unsubscribe
+        # Exercise Core's real cleanup without constructing a live socket.
+        active = object.__new__(ActiveConnection)
+        active.logger = connection.logger
+        active.subscriptions = connection.subscriptions
+        active.async_handle_close()
+        other_unsubscribe.assert_called_once_with()
         connection.logger.exception.assert_not_called()
     elif cleanup == "expiry":
         focus_env.timer.call_args.args[2](datetime(2026, 9, 3, tzinfo=UTC))

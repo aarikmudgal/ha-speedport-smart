@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from datetime import UTC, datetime
+from importlib.util import find_spec
 from types import MappingProxyType
 from unittest.mock import AsyncMock, MagicMock
 
@@ -20,7 +21,9 @@ from custom_components.speedport_smart.models import (
     WanInterface,
 )
 
-pytest_plugins = ("pytest_homeassistant_custom_component",)
+# The official fixtures auto-register; only the minimum lane needs this hook.
+if find_spec("pytest_homeassistant") is None:
+    pytest_plugins = ("pytest_homeassistant_custom_component",)
 
 
 @pytest.fixture(autouse=True)
