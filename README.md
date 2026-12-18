@@ -153,6 +153,11 @@ therefore commonly uses HTTP, or HTTPS with certificate verification disabled.
 The password is stored in the Home Assistant config entry; never place it in
 YAML, logs, diagnostics, terminal history, or an issue report.
 
+> **WAN polling on Smart 4R Typ A (firmware `010152.5.0.001.2`):** In the
+> reported setup, WAN counters worked only over HTTP. HTTPS setup and other
+> sensors still worked. See [WAN polling over HTTP](docs/WAN_POLLING.md#wan-polling-over-http)
+> for the scope of the workaround and its trade-off.
+
 ## Built-in Home Assistant dashboard
 
 Installation adds **Telekom Speedport Smart** to the Home Assistant sidebar.

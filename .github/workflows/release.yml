@@ -144,6 +144,42 @@ jobs:
           test "$(git -C ../source rev-parse HEAD)" = "$SOURCE_SHA"
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
             jq 'flatten' >"$RUNNER_TEMP/speedport-releases.json"
+          previous="$(jq -r '[
+            .[] | select(.draft == false and .prerelease == false) |
+            .tag_name | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))
+          ] | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last // empty' \
+            "$RUNNER_TEMP/speedport-releases.json")"
+          baseline=""
+          if [[ "$CHANNEL" == "beta" ]]; then
+            pull="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
+            if ! jq -e --arg sha "$SOURCE_SHA" --arg repo "$GITHUB_REPOSITORY" '
+                .state == "open" and .base.ref == "main" and
+                .head.repo.full_name == $repo and .head.sha == $sha
+              ' <<<"$pull" >/dev/null; then
+              echo "PR is no longer eligible for a beta; nothing to publish."
+              exit 0
+            fi
+            base_sha="$(jq -er '.base.sha' <<<"$pull")"
+            [[ "$base_sha" =~ ^[0-9a-f]{40}$ ]]
+            baseline="$(git -C ../source merge-base "$base_sha" "$SOURCE_SHA")"
+          elif [[ -n "$previous" ]]; then
+            baseline="$(git -C ../source rev-parse --verify "refs/tags/${previous}^{commit}")"
+            if [[ "$baseline" == "$SOURCE_SHA" ]]; then
+              # A rerun still verifies the assets of an already published release.
+              baseline=""
+            elif ! git -C ../source merge-base --is-ancestor "$baseline" "$SOURCE_SHA"; then
+              echo "Refusing to release a stable revision that does not advance $previous." >&2
+              exit 1
+            fi
+          fi
+          if [[ -n "$baseline" ]]; then
+            skips="$(git -C ../source diff --name-only --no-renames -z "$baseline" "$SOURCE_SHA" |
+              python -m scripts.release_scope)"
+            if [[ "$skips" == "yes" ]]; then
+              echo "Only documentation or release-policy files changed; nothing to publish."
+              exit 0
+            fi
+          fi
           python -m scripts.automatic_release \
             --source ../source \
             --releases "$RUNNER_TEMP/speedport-releases.json" \
@@ -155,7 +191,7 @@ jobs:
             --notes "$RUNNER_TEMP/speedport-release-notes.md"
 
       - name: Build deterministic release assets
-        if: steps.gate.outputs.channel != ''
+        if: steps.metadata.outputs.tag != ''
         run: |
           mkdir -p "$RUNNER_TEMP/telekom-speedport-smart-release"
           python tooling/scripts/build_release.py \
@@ -165,7 +201,7 @@ jobs:
             --checksums "$RUNNER_TEMP/telekom-speedport-smart-release/SHA256SUMS"
 
       - name: Check for an existing tag or release
-        if: steps.gate.outputs.channel != ''
+        if: steps.metadata.outputs.tag != ''
         id: existing
         shell: bash
         env:
@@ -249,7 +285,10 @@ jobs:
 
       - name: Publish GitHub release
         id: publish
-        if: steps.gate.outputs.channel != '' && steps.existing.outputs.skip == 'false'
+        if: >-
+          steps.gate.outputs.channel != '' &&
+          steps.metadata.outputs.tag != '' &&
+          steps.existing.outputs.skip == 'false'
         shell: bash
         env:
           ARCHIVE: ${{ runner.temp }}/telekom-speedport-smart-release/speedport_smart.zip
