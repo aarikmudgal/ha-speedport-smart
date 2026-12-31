@@ -100,3 +100,9 @@ python_version = "3.13"
 strict = true
 warn_unreachable = true
 exclude = ["tests"]
+
+[[tool.mypy.overrides]]
+# Core 2025.12 exposes these public tracker types through implicit re-exports.
+# Retain strict checking of our modules and actual missing attributes.
+module = "homeassistant.components.device_tracker"
+implicit_reexport = true
