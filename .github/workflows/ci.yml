@@ -139,7 +139,9 @@ jobs:
           PY
 
       - name: Run tests against current Home Assistant
-        run: pytest -p no:respx
+        # Bound repeated fixture failures so CI retains actionable tracebacks.
+        # Successful runs still execute the entire suite.
+        run: pytest -p no:respx --tb=short --maxfail=5
 
   hassfest:
     name: Hassfest
