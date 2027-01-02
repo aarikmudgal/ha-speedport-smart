@@ -1,12 +1,12 @@
 # Match the stable Home Assistant Core release with its official test fixtures.
-pytest-homeassistant==2026.12.2
+pytest-homeassistant==2026.12.4
 aioresponses>=0.7.8
 pytest-cov>=7.0.0
 
 # Match the pinned Core release's Bluetooth manifest. The official pytest
 # fixture patches habluetooth.util.recover_adapter, which newer versions removed.
 # Update these together with pytest-homeassistant when moving the Core pin.
-# https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/bluetooth/manifest.json
+# https://github.com/home-assistant/core/blob/2026.12.4/homeassistant/components/bluetooth/manifest.json
 bleak==3.0.2
 bleak-retry-connector==4.7.1
 bluetooth-adapters==2.4.0

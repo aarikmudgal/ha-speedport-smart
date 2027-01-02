@@ -37,9 +37,12 @@ from custom_components.speedport_smart.const import (
     PLATFORMS,
 )
 from custom_components.speedport_smart.coordinator import PollGroup
+from custom_components.speedport_smart.hub import SpeedportHub
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+
+    from custom_components.speedport_smart.coordinator import GroupSnapshot
 
 
 def _entry() -> MockConfigEntry:
@@ -314,6 +317,91 @@ async def test_setup_error_closes_client(
     ):
         await async_setup_entry(hass, entry)
     mock_speedport_client.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize("failure_stage", ["first_refresh", "platform_setup"])
+async def test_setup_retry_stops_old_hub_before_client_close(
+    hass: HomeAssistant,
+    mock_speedport_client: MagicMock,
+    failure_stage: str,
+) -> None:
+    """A failed attempt must stop polling before closing its router client."""
+    entry = _entry()
+    entry.add_to_hass(hass)
+    for dependency in ("frontend", "http", "panel_custom", "websocket_api"):
+        mock_component(hass, dependency)
+
+    closed_hubs: list[SpeedportHub] = []
+    close_results: list[tuple[bool, bool]] = []
+    original_update = SpeedportHub.async_update_group
+
+    async def update_group(hub: SpeedportHub, group: PollGroup) -> GroupSnapshot:
+        if (
+            failure_stage == "first_refresh"
+            and not closed_hubs
+            and group is PollGroup.SLOW
+        ):
+            raise SpeedportConnectionError("synthetic startup timeout")
+        return await original_update(hub, group)
+
+    async def forward(_entry: MockConfigEntry, _platforms: object) -> None:
+        if failure_stage == "platform_setup" and not closed_hubs:
+            normal = entry.runtime_data.coordinator(PollGroup.NORMAL)
+            entry.async_on_unload(normal.async_add_listener(lambda: None))
+            raise ConfigEntryNotReady("synthetic platform timeout")
+
+    async def close() -> None:
+        hub = entry.runtime_data
+        normal = hub.coordinator(PollGroup.NORMAL)
+        # Reproduce a timer/refresh racing with the async client close.
+        with patch.object(
+            hub, "async_update_group", wraps=hub.async_update_group
+        ) as update:
+            await normal.async_refresh()
+        close_results.append((update.await_count == 0, normal.last_update_success))
+        closed_hubs.append(hub)
+
+    mock_speedport_client.close.side_effect = close
+    with (
+        patch("custom_components.speedport_smart.async_register_panel", AsyncMock()),
+        patch(
+            "custom_components.speedport_smart.SpeedportClient",
+            return_value=mock_speedport_client,
+        ),
+        patch(
+            "custom_components.speedport_smart._create_isolated_session",
+            return_value=MagicMock(),
+        ),
+        patch.object(
+            SpeedportHub, "async_update_group", autospec=True, side_effect=update_group
+        ),
+        patch.object(
+            hass.config_entries, "async_forward_entry_setups", side_effect=forward
+        ),
+        patch.object(
+            hass.config_entries, "async_unload_platforms", AsyncMock(return_value=True)
+        ),
+    ):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        assert entry.state is ConfigEntryState.SETUP_RETRY
+        old_hub = closed_hubs[0]
+
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        replacement = entry.runtime_data
+        assert replacement is not old_hub
+        assert entry.state is ConfigEntryState.LOADED
+        normal = replacement.coordinator(PollGroup.NORMAL)
+        await normal.async_refresh()
+        assert normal.last_update_success
+
+        # Core cleanup must also leave the failed hub inert after the retry.
+        with patch.object(old_hub, "async_update_group") as old_update:
+            await old_hub.coordinator(PollGroup.NORMAL).async_refresh()
+        old_update.assert_not_awaited()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+    assert closed_hubs == [old_hub, replacement]
+    assert close_results == [(True, True), (True, True)]
 
 
 def test_poll_interval_parsing() -> None:
