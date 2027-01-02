@@ -90,9 +90,8 @@ class SpeedportDataUpdateCoordinator(DataUpdateCoordinator[GroupSnapshot]):
                 self._async_unsub_refresh()
                 return
             if self.group is PollGroup.FAST:
-                if (
-                    self.update_interval is None
-                    or (self.config_entry and self.config_entry.pref_disable_polling)
+                if self.update_interval is None or (
+                    self.config_entry and self.config_entry.pref_disable_polling
                 ):
                     return
                 self._async_unsub_refresh()
