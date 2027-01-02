@@ -83,14 +83,15 @@ class SpeedportDataUpdateCoordinator(DataUpdateCoordinator[GroupSnapshot]):
     def _schedule_refresh(self) -> None:
         """Keep autonomous poll timers independent of an initiating admin request."""
         with autonomous_ha_context():
+            if self._shutdown_requested:
+                self._async_unsub_refresh()
+                return
             if self._update_future is not None:
                 self._async_unsub_refresh()
                 return
             if self.group is PollGroup.FAST:
-                if (
-                    self.update_interval is None
-                    or self._shutdown_requested
-                    or (self.config_entry and self.config_entry.pref_disable_polling)
+                if self.update_interval is None or (
+                    self.config_entry and self.config_entry.pref_disable_polling
                 ):
                     return
                 self._async_unsub_refresh()
@@ -164,8 +165,16 @@ class SpeedportDataUpdateCoordinator(DataUpdateCoordinator[GroupSnapshot]):
     @callback
     def async_set_updated_data(self, data: GroupSnapshot) -> None:
         """Publish snapshots without binding entity/automation tasks to a request."""
-        with autonomous_ha_context():
-            super().async_set_updated_data(data)
+        if not self._shutdown_requested:
+            with autonomous_ha_context():
+                super().async_set_updated_data(data)
+
+    async def async_wait_for_refresh(self) -> None:
+        """Let an already-started refresh finish before the client closes."""
+        if self._update_future is not None:
+            await asyncio.gather(
+                asyncio.shield(self._update_future), return_exceptions=True
+            )
 
     async def _async_update_data(self) -> GroupSnapshot:
         """Share one in-flight group read, including time deferred by focus."""

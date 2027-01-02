@@ -16,7 +16,10 @@ from custom_components.speedport_smart.api import (
     SpeedportConnectionError,
     SpeedportSessionBusyError,
 )
-from custom_components.speedport_smart.coordinator import PollGroup
+from custom_components.speedport_smart.coordinator import (
+    PollGroup,
+    SpeedportDataUpdateCoordinator,
+)
 from custom_components.speedport_smart.hub import SpeedportHub
 
 if TYPE_CHECKING:
@@ -36,7 +39,7 @@ async def _hub(
     await hub.async_setup()
     hub._public_status_next_poll_at = float("inf")
     hub._capabilities |= {"dsl", "tr064"}
-    coordinator = MagicMock()
+    coordinator = MagicMock(spec=SpeedportDataUpdateCoordinator)
     coordinator.update_interval = timedelta(seconds=1)
     hub.attach_coordinator(PollGroup.FAST, coordinator)
     return hub, coordinator
@@ -229,11 +232,13 @@ async def test_unloading_rejects_deferred_poll_without_router_io(
     hass: HomeAssistant, mock_speedport_client: MagicMock
 ) -> None:
     """A closed focused hub does not leave a background refresh waiting forever."""
-    hub, _coordinator = await _hub(hass, mock_speedport_client, [100.0])
+    hub, coordinator = await _hub(hass, mock_speedport_client, [100.0])
     hub.polling_priority.set_focus(object(), "dashboard")
     slow = asyncio.create_task(hub.async_update_group(PollGroup.SLOW))
     await asyncio.sleep(0)
     await hub.async_close()
+    coordinator.async_shutdown.assert_awaited_once()
+    coordinator.async_wait_for_refresh.assert_awaited_once()
     with pytest.raises(SpeedportConnectionError, match="closed"):
         await slow
     mock_speedport_client.get_json.assert_not_awaited()

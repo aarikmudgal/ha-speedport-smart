@@ -36,6 +36,49 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
 
+async def test_hub_close_waits_for_active_poll_and_disarms_timer(
+    hass: HomeAssistant,
+    mock_speedport_client: MagicMock,
+) -> None:
+    """Finish in-flight group reads before closing; never rearm a stopped timer."""
+    hub = SpeedportHub(hass, mock_speedport_client, fallback_identifier="entry")
+    await hub.async_setup()
+    coordinator = SpeedportDataUpdateCoordinator(
+        hass, hub, PollGroup.NORMAL, timedelta(seconds=60)
+    )
+    hub.attach_coordinator(PollGroup.NORMAL, coordinator)
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def read(**_kwargs: object) -> dict[str, object]:
+        entered.set()
+        await release.wait()
+        mock_speedport_client.close.assert_not_awaited()
+        return {}
+
+    remove = coordinator.async_add_listener(lambda: None)
+    with patch.object(hub, "_async_fetch_normal", side_effect=read):
+        refresh = asyncio.create_task(coordinator.async_refresh())
+        await entered.wait()
+        close = asyncio.create_task(hub.async_close())
+        try:
+            await asyncio.sleep(0)
+            mock_speedport_client.close.assert_not_awaited()
+            # A late cross-group publication must not restart polling.
+            coordinator.async_set_updated_data(
+                GroupSnapshot(PollGroup.NORMAL, {}, 1, datetime.now(UTC))
+            )
+            assert coordinator._unsub_refresh is None  # noqa: SLF001
+            release.set()
+            await asyncio.gather(refresh, close)
+            assert coordinator._unsub_refresh is None  # noqa: SLF001
+        finally:
+            release.set()
+            await asyncio.gather(refresh, close)
+            remove()
+
+    mock_speedport_client.close.assert_awaited_once()
+
+
 async def test_coordinator_success_and_error_mapping(
     hass: HomeAssistant,
     mock_speedport_client: MagicMock,

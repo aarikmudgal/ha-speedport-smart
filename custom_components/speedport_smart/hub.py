@@ -656,11 +656,17 @@ class SpeedportHub:
         )
 
     async def async_close(self) -> None:
-        """Close router client exactly once."""
+        """Stop polling and close the router client exactly once."""
         if self._closed:
             return
         self._closed = True
         self.polling_priority.close()
+        # Stop timers before closing the transport, not in Core's later cleanup.
+        for coordinator in self._coordinators.values():
+            await coordinator.async_shutdown()
+        # A group already reading may have multiple client requests remaining.
+        for coordinator in self._coordinators.values():
+            await coordinator.async_wait_for_refresh()
         self._cancel_admin_action_grant_expiry()
         self._admin_action_target_grants.clear()
         self._configuration_session.clear()
